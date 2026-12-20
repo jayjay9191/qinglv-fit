@@ -1,0 +1,239 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --bg-canvas: #F3F4F7;
+    --bg-card: #FFFFFF;
+    --ink: #111318;
+    --muted: #6B7280;
+    --emerald: #10B981;
+    --sky: #0EA5E9;
+    --amber: #F59E0B;
+    --coral: #EF4444;
+  }
+
+  html,
+  body {
+    background:
+      radial-gradient(circle at 50% -12%, rgba(16, 185, 129, 0.08) 0%, rgba(243, 244, 247, 0.96) 42%, #F3F4F7 100%);
+    background-color: #F3F4F7;
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", sans-serif;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    overscroll-behavior-y: none;
+    touch-action: manipulation;
+  }
+
+  /* Keep focused inputs cleanly above iOS software keyboard */
+  input,
+  textarea,
+  select {
+    scroll-margin-bottom: 120px;
+  }
+
+  /* Crisp focus rings only for keyboard navigation, never ugly orange outlines on tap */
+  button:focus:not(:focus-visible),
+  a:focus:not(:focus-visible) {
+    outline: none;
+  }
+  button:focus-visible,
+  a:focus-visible {
+    outline: 2px solid rgba(16, 185, 129, 0.45);
+    outline-offset: 2px;
+  }
+}
+
+.mono {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* iOS safe areas */
+.pt-safe {
+  padding-top: max(env(safe-area-inset-top, 0px), 12px);
+}
+.pb-safe {
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), 12px);
+}
+.pb-nav-safe {
+  padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+}
+
+/* L1 Flagship Hero Card (Apple Health crisp white float) */
+.hero-card {
+  background:
+    radial-gradient(circle at 88% 12%, rgba(16, 185, 129, 0.09) 0%, transparent 46%),
+    #FFFFFF;
+  border: 1px solid rgba(17, 19, 24, 0.07);
+  box-shadow:
+    0 10px 30px rgba(17, 19, 24, 0.06),
+    0 1px 2px rgba(17, 19, 24, 0.04);
+}
+
+/* L2 Clean White Elevated Card */
+.lux-card {
+  background: #FFFFFF;
+  border: 1px solid rgba(17, 19, 24, 0.07);
+  box-shadow:
+    0 6px 20px rgba(17, 19, 24, 0.045),
+    0 1px 2px rgba(17, 19, 24, 0.03);
+}
+
+/* L2.5 Translucent Daylight Coach Card */
+.coach-card {
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(17, 19, 24, 0.08);
+  box-shadow: 0 6px 20px rgba(17, 19, 24, 0.045);
+  backdrop-filter: blur(18px);
+}
+
+/* Tactile Light Hardware Key Button */
+.hw-btn {
+  position: relative;
+  border: 1px solid rgba(17, 19, 24, 0.09);
+  background: linear-gradient(180deg, #FFFFFF 0%, #F5F6F9 100%);
+  box-shadow:
+    inset 0 1px 0 #FFFFFF,
+    0 2px 6px rgba(17, 19, 24, 0.05);
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), border-color 180ms ease, box-shadow 180ms ease, background 180ms ease;
+}
+.hw-btn:hover {
+  border-color: rgba(17, 19, 24, 0.16);
+}
+.hw-btn:active {
+  transform: translateY(1px) scale(0.96);
+  box-shadow: inset 0 1px 3px rgba(17, 19, 24, 0.1);
+}
+
+/* Recessed LED dot (light mode) */
+.led-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #E2E6EC;
+  border: 1px solid rgba(17, 19, 24, 0.1);
+  transition: background-color 220ms ease, box-shadow 220ms ease, border-color 220ms ease;
+}
+
+/* Physical Ticket Stub Notches matching #F3F4F7 canvas */
+.ticket-stub {
+  position: relative;
+}
+.ticket-stub::before,
+.ticket-stub::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: #F3F4F7;
+  transform: translateY(-50%);
+  z-index: 2;
+}
+.ticket-stub::before {
+  left: -6px;
+  box-shadow: inset -1px 0 0 rgba(17, 19, 24, 0.08);
+}
+.ticket-stub::after {
+  right: -6px;
+  box-shadow: inset 1px 0 0 rgba(17, 19, 24, 0.08);
+}
+
+.brass-ticket {
+  background:
+    linear-gradient(115deg, rgba(245, 158, 11, 0.06) 22%, rgba(254, 243, 199, 0.8) 48%, rgba(245, 158, 11, 0.06) 74%),
+    #FFFDF7;
+  background-size: 240% 100%, 100% 100%;
+  animation: brassSweep 5.5s linear infinite;
+  border: 1px solid rgba(245, 158, 11, 0.32);
+  box-shadow: 0 6px 18px rgba(245, 158, 11, 0.1);
+}
+
+.tactile {
+  transition: transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1), opacity 160ms ease, background-color 180ms ease, border-color 180ms ease;
+}
+.tactile:active {
+  transform: scale(0.95);
+}
+
+@keyframes slowSpin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+@keyframes auraBreathe {
+  0%, 100% { opacity: 0.45; transform: scale(1); }
+  50% { opacity: 0.85; transform: scale(1.06); }
+}
+@keyframes popOvershoot {
+  0% { transform: scale(0.92); }
+  55% { transform: scale(1.06); }
+  100% { transform: scale(1); }
+}
+@keyframes sheetUp {
+  0% { transform: translateY(100%); }
+  100% { transform: translateY(0); }
+}
+@keyframes fadeIn {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+@keyframes brassSweep {
+  0% { background-position: -180% 0; }
+  100% { background-position: 180% 0; }
+}
+@keyframes coachFloat {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  50% { transform: translateY(-2.5px) rotate(0.8deg); }
+}
+@keyframes coachBreathe {
+  0%, 100% { transform: scale(1.07); }
+  50% { transform: scale(1.115); }
+}
+@keyframes glassGlint {
+  0%, 72%, 100% { transform: translateX(-140%) skewX(-22deg); opacity: 0; }
+  80% { opacity: 0.7; }
+  94% { transform: translateX(160%) skewX(-22deg); opacity: 0; }
+}
+@keyframes voicePulse {
+  0% { transform: scale(0.95); opacity: 0.55; }
+  100% { transform: scale(1.26); opacity: 0; }
+}
+@keyframes eqBar {
+  0%, 100% { transform: scaleY(0.35); }
+  50% { transform: scaleY(1); }
+}
+@keyframes ledPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.55; transform: scale(0.86); }
+}
+@keyframes cardReveal {
+  0% { opacity: 0; transform: translateY(10px) scale(0.99); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes floatUpFade {
+  0% { opacity: 0; transform: translateY(6px) scale(0.9); }
+  20% { opacity: 1; transform: translateY(0) scale(1); }
+  100% { opacity: 0; transform: translateY(-22px) scale(1.04); }
+}
+
+.animate-bezel { animation: slowSpin 48s linear infinite; }
+.animate-aura { animation: auraBreathe 5.5s ease-in-out infinite; }
+.animate-pop { animation: popOvershoot 340ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+.animate-sheet-up { animation: sheetUp 320ms cubic-bezier(0.22, 1, 0.36, 1); }
+.animate-fade-in { animation: fadeIn 200ms ease-out; }
+.animate-coach-breathe { animation: coachBreathe 5.2s ease-in-out infinite; }
+.animate-glint { animation: glassGlint 6.5s ease-in-out infinite; }
+.animate-voice-pulse { animation: voicePulse 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.animate-led-pulse { animation: ledPulse 2.2s ease-in-out infinite; }
+.animate-card-in { animation: cardReveal 360ms cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+.animate-float-up { animation: floatUpFade 1100ms ease-out forwards; }
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
