@@ -319,7 +319,7 @@ export function WaterWaveCard({
                   />
                   <span className="mono text-xs text-[#6B7280]">/ {targetMl} ml</span>
                 </div>
-                <div className="mt-0.5 text-[10px] font-medium text-[#6B7280]">
+                <div className="mt-0.5 text-[11px] font-medium text-[#596273]">
                   {pct >= 100
                     ? '水合满格 · 21 点后小口润喉即可'
                     : `距 30ml/kg 基准还差 ${Math.max(0, targetMl - waterMl)} ml`}
@@ -340,7 +340,7 @@ export function WaterWaveCard({
                 className={`mono inline-flex items-center gap-0.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold backdrop-blur-sm ${
                   pct >= 100
                     ? 'bg-[#ECFDF5]/95 text-[#059669] ring-1 ring-[#10B981]/30'
-                    : 'bg-white/85 text-[#0284C7] ring-1 ring-[#0EA5E9]/20'
+                    : 'bg-[#F0F9FF] text-[#0369A1]'
                 }`}
               >
                 {pct >= 100 ? (
@@ -372,18 +372,18 @@ export function WaterWaveCard({
             <button
               type="button"
               onClick={() => triggerDrink(250, 'water', 0.14)}
-              className="tactile mono flex h-11 flex-col items-center justify-center rounded-xl bg-[#0EA5E9] text-xs font-semibold text-white shadow-[0_3px_10px_rgba(14,165,233,0.28)]"
+              className="tactile mono flex h-11 flex-col items-center justify-center rounded-xl bg-[#E0F2FE] text-sm font-bold text-[#0369A1]"
             >
               <span>+250</span>
-              <span className="text-[9px] font-normal text-white/85">ml</span>
+              <span className="text-[10px] font-medium text-[#0369A1]">ml</span>
             </button>
             <button
               type="button"
               onClick={() => triggerDrink(500, 'water', 0.38)}
-              className="hw-btn mono flex h-11 flex-col items-center justify-center rounded-xl bg-white/90 text-xs font-semibold text-[#111318] backdrop-blur-sm"
+              className="hw-btn mono flex h-11 flex-col items-center justify-center rounded-xl bg-white/90 text-sm font-bold text-[#111318] backdrop-blur-sm"
             >
               <span>+500</span>
-              <span className="text-[9px] font-normal text-[#6B7280]">ml</span>
+              <span className="text-[10px] font-normal text-[#6B7280]">ml</span>
             </button>
             <button
               type="button"
@@ -398,7 +398,7 @@ export function WaterWaveCard({
                 <Leaf className="h-3 w-3" />
                 <span>茶</span>
               </span>
-              <span className="mono text-[9px] text-[#6B7280]">选容量</span>
+              <span className="mono text-[10px] text-[#6B7280]">选容量</span>
             </button>
             <button
               type="button"
@@ -413,7 +413,7 @@ export function WaterWaveCard({
                 <Coffee className="h-3 w-3" />
                 <span>美式</span>
               </span>
-              <span className="mono text-[9px] text-[#6B7280]">选容量</span>
+              <span className="mono text-[10px] text-[#6B7280]">选容量</span>
             </button>
           </div>
         </div>

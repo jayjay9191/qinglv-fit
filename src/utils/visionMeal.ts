@@ -1,21 +1,16 @@
-import type { AppSettings } from '../types';
+import type { AppSettings, MealPart } from '../types';
 
-export interface RecognizedFoodItem {
+export interface RecognizedFoodItem extends MealPart {
   id: string;
-  name: string;
-  grams: number;
-  kcalPer100g: number;
-  proteinPer100g: number;
-  carbPer100g: number;
-  fatPer100g: number;
   included: boolean;
+  uncertain?: boolean;
 }
 
 export interface VisionMealResult {
   title: string;
   coachComment: string;
   items: RecognizedFoodItem[];
-  source: 'vision-api' | 'demo';
+  source: 'vision-api' | 'demo' | 'history';
 }
 
 export const VISION_PRESETS = [
@@ -131,15 +126,17 @@ export async function analyzeMealPhoto(
     throw new Error('NO_API_KEY');
   }
 
-  const prompt = `你是基于《中国食物成分表第6版》的权威临床运动营养师，同时是严格督促派减脂私教。
-请识别这张餐盘/食物照片中的每一种主要食物，结合常见食堂餐盘/餐具比例估算可食部克数（grams），并给出每100g的权威热量与宏量营养素。
+  const prompt = `你是食物记录助手。区分生熟、烹饪方式、去皮与否，食物名称不要含份量。熟白米饭统一叫“熟米饭”。
+只记录可食部分，避免把配料和整道菜重复计算。明确给出的克数优先。看不清食材、油量或份量时标记 uncertain 为 true，不要虚构精度。没有可辨认的食物时返回空 items。
+请识别这张餐盘/食物照片中的每一种主要食物，结合常见食堂餐盘/餐具比例估算可食部克数（grams），并给出每100g的估算热量与宏量营养素。
 严格只输出纯 JSON，不要任何多余文字或 markdown 之外的内容，格式如下：
 {
   "title": "简短餐食总称（如：食堂午饭·米饭+卤鸡腿+青菜）",
-  "coachComment": "35字以内的严格私教控脂点评（指出隐形油/主食过量或蛋白不足）",
+  "coachComment": "20字内指出最需核对的份量或配料，不给饮食处方",
   "items": [
     {
       "name": "食物名称",
+      "uncertain": false,
       "grams": 150,
       "kcalPer100g": 116,
       "proteinPer100g": 2.6,
@@ -151,6 +148,7 @@ export async function analyzeMealPhoto(
 
   const res = await fetch(`${baseUrl}/chat/completions`, {
     method: 'POST',
+    signal: AbortSignal.timeout?.(45000),
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey}`,
@@ -158,7 +156,7 @@ export async function analyzeMealPhoto(
     body: JSON.stringify({
       model,
       temperature: 0.2,
-      max_tokens: 600,
+      max_tokens: 1200,
       messages: [
         {
           role: 'user',
@@ -175,51 +173,7 @@ export async function analyzeMealPhoto(
     throw new Error(`识图接口返回 ${res.status}`);
   }
 
-  const data = (await res.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-  };
-  const raw = data.choices?.[0]?.message?.content?.trim() || '';
-  const jsonMatch = raw.match(/\{[\s\S]*\}/);
-  if (!jsonMatch) {
-    throw new Error('模型未返回有效 JSON');
-  }
-
-  const parsed = JSON.parse(jsonMatch[0]) as {
-    title?: string;
-    coachComment?: string;
-    items?: Array<{
-      name?: string;
-      grams?: number;
-      kcalPer100g?: number;
-      proteinPer100g?: number;
-      carbPer100g?: number;
-      fatPer100g?: number;
-    }>;
-  };
-
-  const items: RecognizedFoodItem[] = (parsed.items || [])
-    .filter((it) => it && it.name)
-    .map((it, idx) => ({
-      id: `v-${Date.now()}-${idx}`,
-      name: String(it.name),
-      grams: Math.max(10, Math.round(Number(it.grams) || 100)),
-      kcalPer100g: Math.max(0, Math.round(Number(it.kcalPer100g) || 100)),
-      proteinPer100g: Math.max(0, Math.round((Number(it.proteinPer100g) || 0) * 10) / 10),
-      carbPer100g: Math.max(0, Math.round((Number(it.carbPer100g) || 0) * 10) / 10),
-      fatPer100g: Math.max(0, Math.round((Number(it.fatPer100g) || 0) * 10) / 10),
-      included: true,
-    }));
-
-  if (items.length === 0) {
-    throw new Error('未识别出具体食物');
-  }
-
-  return {
-    title: parsed.title?.trim() || '拍照识餐记录',
-    coachComment: parsed.coachComment?.trim() || '已按国标成分表拆解，核对克数后即可入账。',
-    items,
-    source: 'vision-api',
-  };
+  return parseMealResponse(await res.json(), '拍照识餐');
 }
 
 /**
@@ -242,16 +196,18 @@ export async function analyzeMealText(
     throw new Error('NO_API_KEY');
   }
 
-  const prompt = `你是基于《中国食物成分表第6版》的权威临床运动营养师，同时是严格督促派减脂私教。
+  const prompt = `你是食物记录助手。区分生熟、烹饪方式、去皮与否，食物名称不要含份量。熟白米饭统一叫“熟米饭”。
+只记录可食部分，避免把配料和整道菜重复计算。明确给出的克数优先。看不清食材、油量或份量时标记 uncertain 为 true，不要虚构精度。没有可辨认的食物时返回空 items。
 用户口述/输入了刚吃的一餐：「${sentence}」
 请把它拆解成具体食物项，结合国内常见食堂/便利店份量给出合理克数（grams）及每100g热量和宏量营养素。
 严格只输出纯 JSON，不要任何多余文字，格式如下：
 {
   "title": "简短餐食总称",
-  "coachComment": "30字以内严格私教点评",
+  "coachComment": "20字内提示最需核对的份量或配料",
   "items": [
     {
       "name": "食物名称",
+      "uncertain": false,
       "grams": 150,
       "kcalPer100g": 116,
       "proteinPer100g": 2.6,
@@ -263,6 +219,7 @@ export async function analyzeMealText(
 
   const res = await fetch(`${baseUrl}/chat/completions`, {
     method: 'POST',
+    signal: AbortSignal.timeout?.(45000),
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey}`,
@@ -270,7 +227,7 @@ export async function analyzeMealText(
     body: JSON.stringify({
       model,
       temperature: 0.2,
-      max_tokens: 520,
+      max_tokens: 1200,
       messages: [{ role: 'user', content: prompt }],
     }),
   });
@@ -278,45 +235,44 @@ export async function analyzeMealText(
   if (!res.ok) {
     throw new Error(`解析接口返回 ${res.status}`);
   }
-  const data = (await res.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-  };
-  const raw = data.choices?.[0]?.message?.content?.trim() || '';
-  const jsonMatch = raw.match(/\{[\s\S]*\}/);
-  if (!jsonMatch) throw new Error('模型未返回有效 JSON');
+  return parseMealResponse(await res.json(), '一句话快记');
+}
 
-  const parsed = JSON.parse(jsonMatch[0]) as {
-    title?: string;
-    coachComment?: string;
-    items?: Array<{
-      name?: string;
-      grams?: number;
-      kcalPer100g?: number;
-      proteinPer100g?: number;
-      carbPer100g?: number;
-      fatPer100g?: number;
-    }>;
-  };
-
-  const items: RecognizedFoodItem[] = (parsed.items || [])
-    .filter((it) => it && it.name)
-    .map((it, idx) => ({
-      id: `t-${Date.now()}-${idx}`,
-      name: String(it.name),
-      grams: Math.max(10, Math.round(Number(it.grams) || 100)),
-      kcalPer100g: Math.max(0, Math.round(Number(it.kcalPer100g) || 100)),
-      proteinPer100g: Math.max(0, Math.round((Number(it.proteinPer100g) || 0) * 10) / 10),
-      carbPer100g: Math.max(0, Math.round((Number(it.carbPer100g) || 0) * 10) / 10),
-      fatPer100g: Math.max(0, Math.round((Number(it.fatPer100g) || 0) * 10) / 10),
-      included: true,
-    }));
-
-  if (items.length === 0) throw new Error('未拆解出具体食物');
-
+function parseMealResponse(data: { choices?: { message?: { content?: string } }[] }, fallback: string): VisionMealResult {
+  const raw = data.choices?.[0]?.message?.content;
+  const json = typeof raw === 'string' && raw.match(/\{[\s\S]*\}/)?.[0];
+  if (!json) throw new Error('识别结果不完整，请重试');
+  let parsed;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    throw new Error('识别结果不完整，请重试');
+  }
+  if (!Array.isArray(parsed?.items) || !parsed.items.length) {
+    throw new Error('没认出食物，试试换个角度或输入菜名');
+  }
+  const items = parsed.items.map((it: Partial<RecognizedFoodItem>, index: number) => {
+    const number = (value: unknown, max: number) => {
+      if ((typeof value !== 'number' && typeof value !== 'string') || !String(value).trim()
+          || !Number.isFinite(+value) || +value < 0 || +value > max) {
+        throw new Error('份量或营养数据不完整，请重新识别');
+      }
+      return Math.round(+value * 10) / 10;
+    };
+    const grams = Math.round(number(it?.grams, 9999));
+    if (!grams || typeof it?.name !== 'string' || !it.name.trim()) throw new Error('缺少菜名或克数，请重试');
+    return {
+      id: String(index), included: true, name: it.name.trim().slice(0, 60), grams,
+      uncertain: it.uncertain !== false,
+      kcalPer100g: number(it.kcalPer100g, 1000),
+      proteinPer100g: number(it.proteinPer100g, 100),
+      carbPer100g: number(it.carbPer100g, 100),
+      fatPer100g: number(it.fatPer100g, 100),
+    };
+  });
   return {
-    title: parsed.title?.trim() || '一句话快记',
-    coachComment: parsed.coachComment?.trim() || '已按国标成分表拆解，核对克数后即可入账。',
-    items,
-    source: 'vision-api',
+    title: typeof parsed.title === 'string' && parsed.title.trim() ? parsed.title.trim().slice(0, 40) : fallback,
+    coachComment: typeof parsed.coachComment === 'string' ? parsed.coachComment.trim().slice(0, 60) : '',
+    items, source: 'vision-api',
   };
 }

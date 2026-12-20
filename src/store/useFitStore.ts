@@ -201,6 +201,7 @@ export function useFitStore() {
         fat: meal.fat,
         time: meal.time ?? getTimeStr(),
         isCheat: meal.isCheat,
+        parts: meal.parts,
       };
       updateDay((day) => ({
         ...day,
@@ -483,7 +484,7 @@ export function useFitStore() {
       const parsed = JSON.parse(raw) as FitState;
       if (!parsed || typeof parsed !== 'object' || !parsed.settings) return false;
       setState({
-        version: 2,
+        version: 3,
         days: parsed.days ?? {},
         weights: Array.isArray(parsed.weights) ? parsed.weights : [],
         presets: Array.isArray(parsed.presets) ? parsed.presets : DEFAULT_PRESETS,

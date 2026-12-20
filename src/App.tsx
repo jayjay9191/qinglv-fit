@@ -8,7 +8,6 @@ import {
   MessageSquareText,
   Plus,
   RotateCcw,
-  ShieldAlert,
   Sparkles,
   Trash2,
   TrendingDown,
@@ -28,6 +27,7 @@ import { WorkoutCard } from './components/WorkoutCard';
 import { getTimeAtmosphere, translateRemainingKcal } from './data/presets';
 import { getLocalDateStr, useFitStore } from './store/useFitStore';
 import { evaluateStrictCoach, getTodaySchedule } from './utils/coach';
+import { mealMemory } from './utils/mealMemory';
 import { playTick } from './utils/sound';
 
 type MainTab = 'today' | 'trends';
@@ -96,14 +96,10 @@ export default function App() {
   const isToday = selectedDate === getLocalDateStr();
   const atmosphere = getTimeAtmosphere(new Date().getHours());
 
-  const ringR = 37;
+  const ringR = 38;
   const ringC = 2 * Math.PI * ringR;
   const pctClamped = Math.min(1, summary.kcalIn / Math.max(1, settings.kcalTarget));
-  const ringOffset = ringC * (1 - pctClamped);
-
-  const tipAngleRad = ((today.cheatUsed ? 1 : pctClamped) * 360 - 90) * (Math.PI / 180);
-  const tipX = 52 + ringR * Math.cos(tipAngleRad);
-  const tipY = 52 + ringR * Math.sin(tipAngleRad);
+  const progress = today.cheatUsed ? 1 : pctClamped;
 
   const ringColor = today.cheatUsed
     ? '#F59E0B'
@@ -177,6 +173,10 @@ export default function App() {
     [state.activePlan.weekSchedule]
   );
 
+  const memory = useMemo(() => mealMemory(
+    Object.keys(state.days).sort().reverse().flatMap(date => state.days[date].meals)
+  ), [state.days]);
+
   const recentMeals = useMemo(() => {
     const seen = new Set<string>();
     const out: typeof today.meals = [];
@@ -194,10 +194,10 @@ export default function App() {
 
   const coachLed =
     coachSnapshot.bannerSeverity === 'alert'
-      ? { color: '#EF4444', border: 'rgba(239,68,68,0.28)', soft: '#FEF2F2' }
+      ? { color: '#EF4444', soft: '#FEF2F2' }
       : coachSnapshot.bannerSeverity === 'warn'
-        ? { color: '#D97706', border: 'rgba(245,158,11,0.28)', soft: '#FFFBEB' }
-        : { color: '#059669', border: 'rgba(16,185,129,0.25)', soft: '#ECFDF5' };
+        ? { color: '#D97706', soft: '#FFFBEB' }
+        : { color: '#059669', soft: '#ECFDF5' };
 
   const handleAddMealWithUndo: typeof store.addMeal = (meal) => {
     const created = store.addMeal(meal);
@@ -216,7 +216,7 @@ export default function App() {
   const handleAddWaterWithUndo: typeof store.addWater = (ml, drinkType = 'water') => {
     store.addWater(ml, drinkType);
     const label = drinkType === 'tea' ? '无糖茶' : drinkType === 'coffee' ? '黑咖啡' : '饮水';
-    showUndoToast(`${label} +${ml} ml`, () => store.undoLastWater());
+    showUndoToast(`${label} +${ml} ml`, store.undoLastWater);
   };
 
   const handleAddWorkoutWithUndo: typeof store.addWorkout = (
@@ -281,7 +281,7 @@ export default function App() {
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
               </button>
-              <span className="whitespace-nowrap px-1.5 text-xs font-bold tracking-tight text-[#111318]">
+              <span className="whitespace-nowrap px-1.5 text-[13px] font-bold tracking-tight text-[#111318]">
                 {formatDateLabel(selectedDate)}
               </span>
               <button
@@ -302,7 +302,7 @@ export default function App() {
 
             {/* 3-Pillar Daily Status Micro-LEDs (控卡 · 蛋白 · 喝水) */}
             <div
-              className="flex items-center gap-1 rounded-full border border-black/[0.06] bg-white/90 px-2 py-1.5 shadow-2xs"
+              className="flex items-center gap-1 rounded-full px-1 py-1.5"
               title="今日三环：热量控稳 / 蛋白保肌 / 饮水达标"
               aria-label="今日三环完成度"
             >
@@ -362,7 +362,6 @@ export default function App() {
             {/* 0. Daylight Living Virtual AI Coach Presence Card */}
             <section
               className="coach-card animate-card-in relative overflow-hidden rounded-[22px] p-3"
-              style={{ borderColor: coachLed.border, animationDelay: '0ms' }}
             >
               <div className="flex items-center gap-3.5">
                 <button
@@ -378,7 +377,7 @@ export default function App() {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
-                      <span className="text-xs font-bold tracking-tight text-[#111318]">
+                      <span className="text-[13px] font-bold tracking-tight text-[#111318]">
                         铁律 AI 私教
                       </span>
                       <span aria-hidden className="flex h-2.5 items-end gap-[2px] px-0.5">
@@ -421,7 +420,7 @@ export default function App() {
 
                   <p
                     key={pokeLine ?? 'default'}
-                    className={`mt-1 line-clamp-2 text-xs leading-snug ${
+                    className={`mt-1 text-pretty text-xs leading-[1.5] ${
                       pokeLine ? 'animate-fade-in font-semibold text-[#B45309]' : 'text-[#4B5563]'
                     }`}
                   >
@@ -432,15 +431,15 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => openCoach('blueprint')}
-                      className="tactile flex h-7 items-center gap-1 rounded-full bg-[#ECFDF5] px-2.5 text-[11px] font-semibold text-[#059669]"
+                      className="tactile flex h-8 items-center gap-1 rounded-xl bg-[#ECFDF5] px-2.5 text-xs font-semibold text-[#047857]"
                     >
                       <CalendarDays className="h-3 w-3" />
-                      <span>制定/改计划</span>
+                      <span>调整计划</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => openCoach('ask')}
-                      className="tactile flex h-7 items-center gap-1 rounded-full bg-[#FFFBEB] px-2.5 text-[11px] font-semibold text-[#B45309]"
+                      className="tactile flex h-8 items-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-[#4B5563]"
                     >
                       <MessageSquareText className="h-3 w-3" />
                       <span>问私教</span>
@@ -459,7 +458,7 @@ export default function App() {
             >
               <div className="relative z-10 flex items-center justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#6B7280]">
+                  <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[#4B5563]">
                     <span>{today.cheatUsed ? '本周 Refeed 放纵餐' : '今日还能吃'}</span>
                     {today.cheatUsed && <Sparkles className="h-3.5 w-3.5 text-[#F59E0B]" />}
                     <button
@@ -469,7 +468,7 @@ export default function App() {
                         setScienceOpen(true);
                       }}
                       aria-label="查看权威科学公式与文献依据"
-                      className="tactile inline-flex items-center gap-0.5 rounded-full bg-[#F3F4F7] px-1.5 py-0.5 text-[10px] font-medium text-[#4B5563] hover:bg-[#ECFDF5] hover:text-[#059669]"
+                      className="tactile inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[11px] font-medium text-[#4B5563] hover:bg-[#ECFDF5] hover:text-[#059669]"
                     >
                       <Info className="h-2.5 w-2.5" />
                       <span>依据</span>
@@ -485,7 +484,7 @@ export default function App() {
                       <>
                         <RollingNumber
                           value={summary.remainingKcal}
-                          className={`mono text-[40px] leading-none font-bold tracking-tight ${
+                          className={`mono text-[44px] leading-none font-bold tracking-tight ${
                             summary.remainingKcal < 0 ? 'text-[#EF4444]' : 'text-[#111318]'
                           }`}
                         />
@@ -511,8 +510,8 @@ export default function App() {
 
                 {/* Precision Chronograph Dial */}
                 <div className="relative flex h-[102px] w-[102px] shrink-0 items-center justify-center">
-                  <svg viewBox="0 0 104 104" className="h-[102px] w-[102px]">
-                    <g className="animate-bezel origin-[52px_52px]">
+                  <svg aria-hidden="true" viewBox="0 0 104 104" className="h-[102px] w-[102px]">
+                    <g>
                       {BEZEL_TICKS.map((deg) => (
                         <line
                           key={deg}
@@ -535,8 +534,8 @@ export default function App() {
                       cy="52"
                       r={ringR}
                       fill="none"
-                      stroke="#E5E7EB"
-                      strokeWidth="7.5"
+                      stroke="#DFEDE9"
+                      strokeWidth="8"
                     />
                     <circle
                       cx="52"
@@ -544,24 +543,29 @@ export default function App() {
                       r={ringR}
                       fill="none"
                       stroke={ringColor}
-                      strokeWidth="7.5"
+                      strokeWidth="8"
                       strokeLinecap="round"
                       strokeDasharray={ringC}
-                      strokeDashoffset={today.cheatUsed ? 0 : ringOffset}
+                      strokeDashoffset={ringC * (1 - progress)}
+                      opacity={progress > 0 ? 1 : 0}
                       transform="rotate(-90 52 52)"
                       className="transition-all duration-500 ease-out"
                     />
-                    {(summary.kcalIn > 0 || today.cheatUsed) && (
-                      <circle cx={tipX} cy={tipY} r="3" fill="#FFFFFF" stroke={ringColor} strokeWidth="2" />
-                    )}
+                    <circle
+                      cx="52" cy={52 - ringR} r="2.25" fill="white"
+                      opacity={progress > 0 ? 1 : 0}
+                      className="origin-center transition-all duration-500 ease-out"
+                      style={{ transform: `rotate(${progress * 360}deg)` }}
+                    />
                   </svg>
 
                   <div className="absolute inset-0 flex flex-col items-center justify-center">
+                    <span className="sr-only">已摄入（千卡）</span>
                     <RollingNumber
                       value={summary.kcalIn}
-                      className="mono text-sm font-bold text-[#111318]"
+                      className="mono text-base font-bold leading-tight text-[#111318]"
                     />
-                    <span className="mono text-[10px] text-[#6B7280]">/{settings.kcalTarget}</span>
+                    <span className="mono text-[11px] text-[#596273]">/ {settings.kcalTarget}</span>
                   </div>
                 </div>
               </div>
@@ -571,7 +575,7 @@ export default function App() {
                 <div className="mb-1.5 flex items-center justify-between text-xs">
                   <div className="flex items-center gap-1.5">
                     <span className="font-semibold text-[#374151]">蛋白质</span>
-                    <span className="mono rounded bg-white px-1.5 py-0.5 text-[9px] font-medium text-[#6B7280]">
+                    <span className="text-[10px] font-medium text-[#6B7280]">
                       ISSN 保肌
                     </span>
                     {proteinPct >= 100 && (
@@ -601,23 +605,23 @@ export default function App() {
 
                 <div className="mt-3 grid grid-cols-3 divide-x divide-black/[0.06] border-t border-black/[0.06] pt-2.5 text-center">
                   <div>
-                    <div className="text-[10px] text-[#6B7280]">BMR 代谢</div>
-                    <div className="mono mt-0.5 text-xs font-bold text-[#111318]">
+                    <div className="text-[11px] text-[#6B7280]">BMR 代谢</div>
+                    <div className="mono mt-0.5 text-sm font-semibold text-[#111318]">
                       {science.bmr}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[10px] text-[#6B7280]">活动消耗</div>
-                    <div className="mono mt-0.5 text-xs font-bold text-[#0284C7]">
+                    <div className="text-[11px] text-[#6B7280]">活动消耗</div>
+                    <div className="mono mt-0.5 text-sm font-semibold text-[#0284C7]">
                       +{summary.activeBurn}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[10px] text-[#6B7280]">
+                    <div className="text-[11px] text-[#6B7280]">
                       {summary.netDeficit > 1000 ? '缺口过深' : '预估缺口'}
                     </div>
                     <div
-                      className={`mono mt-0.5 text-xs font-bold ${
+                      className={`mono mt-0.5 text-sm font-semibold ${
                         summary.netDeficit > 1000 ? 'text-[#D97706]' : 'text-[#059669]'
                       }`}
                     >
@@ -677,7 +681,11 @@ export default function App() {
               hasLogs={today.waterLogs.length > 0}
               soundEnabled={settings.soundEnabled}
               onAdd={handleAddWaterWithUndo}
-              onUndo={store.undoLastWater}
+              onUndo={() => {
+                store.undoLastWater();
+                // Only dismiss the toast for this day's water, preserving other undo actions.
+                if (undoToast?.onUndo === store.undoLastWater) setUndoToast(null);
+              }}
             />
 
             {/* 3. Physical Notched 7-Day Refeed Ticket */}
@@ -733,7 +741,7 @@ export default function App() {
           style={{ bottom: 'calc(84px + env(safe-area-inset-bottom, 0px))' }}
         >
           <div className="pointer-events-auto flex items-center gap-3 rounded-full bg-[#111318] py-2 pl-4 pr-2 text-xs text-white shadow-[0_12px_28px_rgba(17,19,24,0.28)]">
-            <span className="max-w-[220px] truncate font-medium">{undoToast.message}</span>
+            <span role="status" className="max-w-[220px] truncate font-medium">{undoToast.message}</span>
             <button
               type="button"
               onClick={() => {
@@ -741,7 +749,7 @@ export default function App() {
                 undoToast.onUndo();
                 setUndoToast(null);
               }}
-              className="tactile flex shrink-0 items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-[#34D399] hover:bg-white/25"
+              className="tactile flex shrink-0 items-center gap-1 rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold text-[#34D399] hover:bg-white/25"
             >
               <RotateCcw className="h-3 w-3" />
               <span>{undoToast.actionLabel}</span>
@@ -752,15 +760,16 @@ export default function App() {
 
       {/* Frosted Daylight Floating Dock */}
       <nav className="pb-safe fixed inset-x-0 bottom-0 z-40 mx-auto max-w-[430px] px-4 pt-2">
-        <div className="flex items-center justify-between gap-1 rounded-[28px] border border-black/[0.08] bg-white/92 px-2 py-2 shadow-[0_10px_30px_rgba(17,19,24,0.1)] backdrop-blur-2xl">
+        <div className="flex items-center justify-between gap-1 rounded-full border border-black/[0.05] bg-white/95 p-1.5 shadow-[0_4px_24px_rgba(17,19,24,0.12)] backdrop-blur-2xl">
           <button
             type="button"
             onClick={() => {
               playTick(settings.soundEnabled);
               setTab('today');
             }}
-            className={`tactile flex h-11 flex-1 items-center justify-center gap-1 rounded-2xl text-xs font-semibold ${
-              tab === 'today' ? 'bg-[#F3F4F7] text-[#111318]' : 'text-[#6B7280]'
+            aria-current={tab === 'today' ? 'page' : undefined}
+            className={`tactile flex h-11 flex-1 items-center justify-center gap-1 rounded-full text-[13px] font-semibold ${
+              tab === 'today' ? 'bg-[#E7F8F1] text-[#047857]' : 'text-[#596273]'
             }`}
           >
             <Activity className={`h-4 w-4 ${tab === 'today' ? 'text-[#10B981]' : ''}`} />
@@ -773,7 +782,7 @@ export default function App() {
               playTick(settings.soundEnabled);
               setMealSheetOpen(true);
             }}
-            className="tactile flex h-11 items-center justify-center gap-1 rounded-full bg-[#111318] px-4 text-xs font-bold text-white shadow-[0_4px_14px_rgba(17,19,24,0.22)]"
+            className="tactile flex h-11 items-center justify-center gap-1 rounded-full bg-[#111318] px-4 text-[13px] font-bold text-white"
           >
             <Plus className="h-4 w-4 stroke-[2.5]" />
             <span>记餐</span>
@@ -782,9 +791,9 @@ export default function App() {
           <button
             type="button"
             onClick={() => openCoach('blueprint')}
-            className="tactile flex h-11 flex-1 items-center justify-center gap-1 rounded-2xl bg-[#FFFBEB] text-xs font-semibold text-[#B45309]"
+            className="tactile flex h-11 flex-1 items-center justify-center gap-1 rounded-full text-[13px] font-semibold text-[#596273]"
           >
-            <ShieldAlert className="h-4 w-4 text-[#F59E0B]" />
+            <MessageSquareText className="h-4 w-4" />
             <span>私教</span>
           </button>
 
@@ -794,8 +803,9 @@ export default function App() {
               playTick(settings.soundEnabled);
               setTab('trends');
             }}
-            className={`tactile relative flex h-11 flex-1 items-center justify-center gap-1 rounded-2xl text-xs font-semibold ${
-              tab === 'trends' ? 'bg-[#F3F4F7] text-[#111318]' : 'text-[#6B7280]'
+            aria-current={tab === 'trends' ? 'page' : undefined}
+            className={`tactile relative flex h-11 flex-1 items-center justify-center gap-1 rounded-full text-[13px] font-semibold ${
+              tab === 'trends' ? 'bg-[#E7F8F1] text-[#047857]' : 'text-[#596273]'
             }`}
           >
             <TrendingDown className={`h-4 w-4 ${tab === 'trends' ? 'text-[#10B981]' : ''}`} />
@@ -811,6 +821,7 @@ export default function App() {
         open={mealSheetOpen}
         presets={state.presets}
         recentMeals={recentMeals}
+        memory={memory}
         settings={settings}
         soundEnabled={settings.soundEnabled}
         onClose={() => setMealSheetOpen(false)}

@@ -175,7 +175,7 @@ export function WorkoutCard({
                 setTimerOpen((v) => !v);
               }}
               aria-label="组间/HIIT计时器"
-              className={`hw-btn flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold ${
+              className={`hw-btn flex h-8 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold ${
                 timerOpen ? '!border-[#10B981]/50 !bg-[#ECFDF5] text-[#059669]' : 'text-[#4B5563]'
               }`}
             >
@@ -188,7 +188,7 @@ export function WorkoutCard({
                 playTick(soundEnabled);
                 setDrawerOpen(true);
               }}
-              className="hw-btn flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold text-[#111318]"
+              className="hw-btn flex h-8 items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold text-[#111318]"
             >
               <SlidersHorizontal className="h-3 w-3 text-[#10B981]" />
               <span>动作·强度</span>
@@ -242,7 +242,7 @@ export function WorkoutCard({
               <div className="truncate text-xs font-semibold text-[#111318]">
                 {activeTagsLabel}
               </div>
-              <div className="mono mt-0.5 flex items-center gap-1 text-[10px] text-[#6B7280]">
+              <div className="mono mt-0.5 flex items-center gap-1 text-[11px] text-[#6B7280]">
                 <Flame className="h-3 w-3 shrink-0 text-[#F59E0B]" />
                 <span>
                   {minutes}m · {INTENSITY_META[intensity].short} · {effectiveMet} MET
@@ -256,7 +256,7 @@ export function WorkoutCard({
             onComplete={commitWorkout}
             soundEnabled={soundEnabled}
             fillColor="rgba(255,255,255,0.28)"
-            className="h-11 shrink-0 whitespace-nowrap rounded-full bg-[#10B981] px-4 text-xs font-semibold text-white shadow-[0_3px_10px_rgba(16,185,129,0.28)]"
+            className="h-11 shrink-0 whitespace-nowrap rounded-full bg-[#047E60] px-4 text-xs font-semibold text-white"
           >
             <span>长按打卡 · -{estKcal} kcal</span>
           </HoldActionButton>

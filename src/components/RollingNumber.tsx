@@ -14,7 +14,7 @@ export function RollingNumber({ value, decimals = 0, className = '' }: RollingNu
   useEffect(() => {
     const startVal = fromRef.current;
     const diff = value - startVal;
-    if (Math.abs(diff) < 0.001) {
+    if (Math.abs(diff) < 0.001 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       setDisplay(value);
       fromRef.current = value;
       return;
@@ -28,6 +28,7 @@ export function RollingNumber({ value, decimals = 0, className = '' }: RollingNu
       // easeOutCubic
       const eased = 1 - Math.pow(1 - t, 3);
       const cur = startVal + diff * eased;
+      fromRef.current = cur;
       setDisplay(cur);
       if (t < 1) {
         rafRef.current = requestAnimationFrame(step);
@@ -39,7 +40,6 @@ export function RollingNumber({ value, decimals = 0, className = '' }: RollingNu
     rafRef.current = requestAnimationFrame(step);
     return () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
-      fromRef.current = value;
     };
   }, [value]);
 

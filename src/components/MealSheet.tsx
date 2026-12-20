@@ -1,3 +1,4 @@
+import type { mealMemory } from '../utils/mealMemory';
 import { useMemo, useState } from 'react';
 import { AlertTriangle, Camera, Check, Copy, Plus, Search, ShieldCheck, X } from 'lucide-react';
 import foodsRaw from '../data/foods-cn.json';
@@ -11,6 +12,7 @@ const FOODS = foodsRaw as CompactFood[];
 const OBSCURE_PATTERN = /（标[一二三四五六]|代表值|均值|标准粉|特一粉|特二粉/;
 
 interface MealSheetProps {
+  memory: ReturnType<typeof mealMemory>;
   open: boolean;
   presets: QuickMealPreset[];
   recentMeals: MealEntry[];
@@ -18,7 +20,7 @@ interface MealSheetProps {
   soundEnabled: boolean;
   onClose: () => void;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
-  onLogMeal: (meal: { name: string; kcal: number; protein: number; carb?: number; fat?: number }) => void;
+  onLogMeal: (meal: Omit<MealEntry, 'id' | 'time'>) => void;
   onAddPreset: (preset: Omit<QuickMealPreset, 'id'>) => void;
 }
 
@@ -35,6 +37,7 @@ export function MealSheet({
   open,
   presets,
   recentMeals,
+  memory,
   settings,
   soundEnabled,
   onClose,
@@ -99,8 +102,8 @@ export function MealSheet({
 
   if (!open) return null;
 
-  const quickLog = (name: string, kcal: number, protein: number, carb?: number, fat?: number) => {
-    onLogMeal({ name, kcal, protein, carb, fat });
+  const quickLog = (name: string, kcal: number, protein: number, carb?: number, fat?: number, parts?: MealEntry['parts']) => {
+    onLogMeal({ name, kcal, protein, carb, fat, parts });
     playSuccess(soundEnabled);
     triggerHaptic(10);
     onClose();
@@ -151,7 +154,10 @@ export function MealSheet({
     const fat = Math.round(pickedFood[4] * factor * 10) / 10;
     const label = `${pickedFood[0].replace(/（.*?）/g, '')} ${grams}g`;
     setPickedFood(null);
-    quickLog(label, kcal, protein, carb, fat);
+    quickLog(label, kcal, protein, carb, fat, [{
+      name: pickedFood[0], grams, kcalPer100g: pickedFood[1], proteinPer100g: pickedFood[2],
+      carbPer100g: pickedFood[3], fatPer100g: pickedFood[4], corrected: true,
+    }]);
   };
 
   return (
@@ -186,7 +192,7 @@ export function MealSheet({
                   setPickedFood(null);
                   setPickedPreset(null);
                 }}
-                className={`flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold transition-all ${
+                className={`flex items-center gap-1 rounded-full px-3 py-2 text-xs font-semibold transition-colors ${
                   tab === k ? 'bg-white text-[#111318] shadow-xs' : 'text-[#6B7280]'
                 }`}
               >
@@ -212,7 +218,8 @@ export function MealSheet({
               settings={settings}
               soundEnabled={soundEnabled}
               onUpdateSettings={onUpdateSettings}
-              onConfirmMeal={(m) => quickLog(m.name, m.kcal, m.protein, m.carb, m.fat)}
+              memory={memory}
+              onConfirmMeal={(m) => quickLog(m.name, m.kcal, m.protein, m.carb, m.fat, m.parts)}
             />
           )}
 
@@ -406,7 +413,7 @@ export function MealSheet({
                           <button
                             key={rm.id}
                             type="button"
-                            onClick={() => quickLog(rm.name, rm.kcal, rm.protein, rm.carb, rm.fat)}
+                            onClick={() => quickLog(rm.name, rm.kcal, rm.protein, rm.carb, rm.fat, Array.isArray(rm.parts) ? rm.parts.map(part => ({ ...part, corrected: false })) : undefined)}
                             className="hw-btn flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium text-[#111318]"
                           >
                             <span className="max-w-[120px] truncate">{rm.name}</span>

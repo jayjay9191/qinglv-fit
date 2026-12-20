@@ -55,7 +55,7 @@ export function AiKeyBar({ settings, soundEnabled, onUpdateSettings }: AiKeyBarP
           )}
           <span>
             {hasKey
-              ? 'AI 引擎已连通（拍照识餐 + 私教通用）'
+              ? '已填写 Key · 识餐与私教共用'
               : '填一次阿里云百炼 Key（拍照 + 私教通用）'}
           </span>
         </span>

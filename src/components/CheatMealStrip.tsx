@@ -65,7 +65,7 @@ export function CheatMealStrip({
             <span className={`text-xs font-semibold ${unlocked ? 'text-[#92400E]' : 'text-[#111318]'}`}>
               {unlocked ? '本周放纵券已解锁' : `7日放纵券 ${stamps}/${cycle}`}
             </span>
-            {!unlocked && <span className="mono text-[10px] text-[#6B7280]">剩 {daysLeft} 天</span>}
+            {!unlocked && <span className="mono text-[11px] text-[#596273]">剩 {daysLeft} 天</span>}
           </div>
           <div className="mt-1.5 flex items-center gap-1.5">
             {Array.from({ length: cycle }).map((_, i) => {

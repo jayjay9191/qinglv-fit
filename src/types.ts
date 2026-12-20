@@ -6,7 +6,18 @@ export type WorkoutMode = 'home' | 'outdoor' | 'gym';
 
 export type PresetCategory = 'canteen' | 'store' | 'breakfast' | 'custom';
 
+export interface MealPart {
+  name: string;
+  grams: number;
+  kcalPer100g: number;
+  proteinPer100g: number;
+  carbPer100g: number;
+  fatPer100g: number;
+  corrected?: boolean;
+}
+
 export interface MealEntry {
+  parts?: MealPart[];
   id: string;
   name: string;
   kcal: number;

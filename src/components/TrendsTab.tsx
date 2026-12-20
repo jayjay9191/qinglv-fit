@@ -181,12 +181,12 @@ export function TrendsTab({
       <section className="lux-card rounded-[24px] p-4">
         <div className="flex items-start justify-between">
           <div>
-            <div className="text-xs font-medium text-[#6B7280]">当前体重</div>
+            <div className="text-xs font-medium text-[#596273]">当前体重</div>
             <div className="mt-0.5 flex items-baseline gap-1.5">
-              <span className="mono text-3xl font-bold tracking-tight text-[#111318]">
+              <span className="mono text-[34px] leading-tight font-bold tracking-tight text-[#111318]">
                 {latestWeight.toFixed(2)}
               </span>
-              <span className="mono text-xs text-[#6B7280]">kg</span>
+              <span className="mono text-xs text-[#596273]">kg</span>
               <span className="mono ml-1 rounded-full bg-[#ECFDF5] px-2 py-0.5 text-[11px] font-semibold text-[#059669]">
                 {totalLost >= 0 ? `-${totalLost}kg` : `+${Math.abs(totalLost)}kg`}
               </span>
@@ -207,7 +207,7 @@ export function TrendsTab({
         </div>
 
         <div className="mt-3">
-          <div className="mono mb-1.5 flex justify-between text-[11px] text-[#6B7280]">
+          <div className="mono mb-1.5 flex justify-between text-[11px] text-[#596273]">
             <span>起点 {settings.startWeight}kg</span>
             <span>距 {settings.targetWeight}kg 还差 {remainToGoal}kg</span>
           </div>
@@ -221,13 +221,13 @@ export function TrendsTab({
 
         {chart && (
           <div className="mt-3 rounded-2xl bg-[#F5F6F9] px-2.5 py-2.5">
-            <div className="mb-1 flex items-center justify-between px-1 text-[10px]">
+            <div className="mb-1 flex items-center justify-between px-1 text-[11px]">
               <span className="flex items-center gap-2 text-[#4B5563]">
                 <span className="inline-flex items-center gap-1 font-medium">
                   <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
                   真实趋势线 {adaptive.latestTrendKg.toFixed(2)}kg
                 </span>
-                <span className="inline-flex items-center gap-1 text-[#6B7280]">
+                <span className="inline-flex items-center gap-1 text-[#596273]">
                   <span className="h-1.5 w-1.5 rounded-full bg-[#9CA3AF]" />
                   称重实测
                 </span>
@@ -271,7 +271,7 @@ export function TrendsTab({
                     x={c.x}
                     y={Math.min(c.y, c.trendY) - 8}
                     textAnchor="middle"
-                    className="mono fill-[#374151] text-[9px] font-semibold"
+                    className="mono fill-[#374151] text-[10px] font-semibold"
                   >
                     {c.scaleKg}
                   </text>
@@ -281,13 +281,13 @@ export function TrendsTab({
 
             <div className="mt-2 flex items-center justify-between gap-2 rounded-xl bg-white px-2.5 py-2 shadow-2xs">
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-[10px] font-bold text-[#111318]">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#111318]">
                   <span>自适应 TDEE 校准</span>
-                  <span className="mono rounded bg-[#ECFDF5] px-1.5 py-0.5 text-[9px] font-semibold text-[#059669]">
+                  <span className="mono rounded bg-[#ECFDF5] px-1.5 py-0.5 text-[10px] font-semibold text-[#059669]">
                     {adaptive.confidence === 'live' ? `实测 ${adaptive.estimatedTdee}` : '校准中'}
                   </span>
                 </div>
-                <div className="mt-0.5 text-[10px] leading-snug text-[#6B7280]">{adaptive.note}</div>
+                <div className="mt-0.5 text-[11px] leading-snug text-[#596273]">{adaptive.note}</div>
               </div>
               {adaptive.suggestedKcalDelta !== 0 && (
                 <button
@@ -304,7 +304,7 @@ export function TrendsTab({
                       `已按实测趋势微调 ${adaptive.suggestedKcalDelta > 0 ? '+' : ''}${adaptive.suggestedKcalDelta} kcal`
                     );
                   }}
-                  className="tactile mono shrink-0 rounded-full bg-[#10B981] px-2.5 py-1 text-[10px] font-semibold text-white"
+                  className="tactile mono shrink-0 rounded-full bg-[#10B981] px-2.5 py-1 text-[11px] font-semibold text-white"
                 >
                   {adaptive.suggestedKcalDelta > 0 ? `+${adaptive.suggestedKcalDelta}` : adaptive.suggestedKcalDelta}
                 </button>
@@ -321,27 +321,27 @@ export function TrendsTab({
             <ShieldCheck className="h-4 w-4 text-[#10B981]" />
             <span className="text-sm font-bold text-[#111318]">生理代谢测算</span>
           </div>
-          <span className="mono text-[10px] text-[#6B7280]">Mifflin-St Jeor · ISSN</span>
+          <span className="mono text-[11px] text-[#596273]">Mifflin-St Jeor · ISSN</span>
         </div>
 
         <div className="mt-3 grid grid-cols-3 divide-x divide-black/[0.06] rounded-2xl bg-[#F5F6F9] py-2.5 text-center">
           <div>
-            <div className="text-[10px] text-[#6B7280]">BMI · {science.bmiStatus}</div>
+            <div className="text-[11px] text-[#596273]">BMI · {science.bmiStatus}</div>
             <div className="mono mt-0.5 text-lg font-bold text-[#111318]">{science.bmi}</div>
           </div>
           <div>
-            <div className="text-[10px] text-[#6B7280]">BMR 基础代谢</div>
+            <div className="text-[11px] text-[#596273]">BMR 基础代谢</div>
             <div className="mono mt-0.5 text-lg font-bold text-[#111318]">{science.bmr}</div>
           </div>
           <div>
-            <div className="text-[10px] text-[#6B7280]">TDEE 日消耗</div>
+            <div className="text-[11px] text-[#596273]">TDEE 日消耗</div>
             <div className="mono mt-0.5 text-lg font-bold text-[#059669]">{science.tdee}</div>
           </div>
         </div>
 
         <div className="mt-2.5 grid grid-cols-3 gap-2">
           <label className="rounded-xl bg-[#F5F6F9] px-2.5 py-1.5">
-            <div className="text-[10px] text-[#6B7280]">身高 cm</div>
+            <div className="text-[11px] text-[#596273]">身高 cm</div>
             <input
               type="number"
               inputMode="numeric"
@@ -354,7 +354,7 @@ export function TrendsTab({
             />
           </label>
           <label className="rounded-xl bg-[#F5F6F9] px-2.5 py-1.5">
-            <div className="text-[10px] text-[#6B7280]">年龄</div>
+            <div className="text-[11px] text-[#596273]">年龄</div>
             <input
               type="number"
               inputMode="numeric"
@@ -367,7 +367,7 @@ export function TrendsTab({
             />
           </label>
           <div className="rounded-xl bg-[#F5F6F9] px-2 py-1.5">
-            <div className="text-[10px] text-[#6B7280]">性别</div>
+            <div className="text-[11px] text-[#596273]">性别</div>
             <div className="mt-0.5 flex gap-1">
               {(
                 [
@@ -380,7 +380,7 @@ export function TrendsTab({
                   type="button"
                   onClick={() => onUpdateSettings({ sex: s })}
                   className={`flex-1 rounded-md py-0.5 text-xs font-semibold ${
-                    settings.sex === s ? 'bg-[#111318] text-white' : 'text-[#6B7280]'
+                    settings.sex === s ? 'bg-[#111318] text-white' : 'text-[#596273]'
                   }`}
                 >
                   {lbl}
@@ -402,7 +402,7 @@ export function TrendsTab({
               className={`tactile rounded-lg py-1.5 text-[11px] font-semibold ${
                 settings.activityFactor === opt.val
                   ? 'bg-[#111318] text-white'
-                  : 'bg-[#F3F4F7] text-[#6B7280]'
+                  : 'bg-[#F3F4F7] text-[#596273]'
               }`}
             >
               {opt.label}
@@ -413,7 +413,7 @@ export function TrendsTab({
         <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-[#10B981]/20 bg-[#ECFDF5] px-3 py-2.5">
           <div className="mono text-[11px] font-medium text-[#065F46]">
             推荐 {science.recommendedKcal} kcal · 蛋 {science.proteinTarget}g · 水 {science.waterBaseline}ml
-            <div className="mt-0.5 text-[10px] text-[#059669]">
+            <div className="mt-0.5 text-[11px] text-[#059669]">
               安全底线 ≥ {science.safeKcalMin} kcal（防代谢损伤）
             </div>
           </div>
@@ -441,10 +441,10 @@ export function TrendsTab({
           { label: '喝水达标', value: `${weeklyStats.waterHitDays}`, unit: '天' },
         ].map((item) => (
           <div key={item.label} className="lux-card rounded-[20px] p-3.5">
-            <div className="text-[11px] font-medium text-[#6B7280]">{item.label}</div>
+            <div className="text-[11px] font-medium text-[#596273]">{item.label}</div>
             <div className="mt-1 flex items-baseline gap-1">
               <span className="mono text-2xl font-bold text-[#111318]">{item.value}</span>
-              <span className="mono text-xs text-[#6B7280]">{item.unit}</span>
+              <span className="mono text-xs text-[#596273]">{item.unit}</span>
             </div>
           </div>
         ))}
@@ -478,7 +478,7 @@ export function TrendsTab({
             ] as const
           ).map((f) => (
             <label key={f.key} className="rounded-xl bg-[#F5F6F9] px-3 py-2">
-              <div className="text-[11px] text-[#6B7280]">{f.label}</div>
+              <div className="text-[11px] text-[#596273]">{f.label}</div>
               <input
                 type="number"
                 inputMode="decimal"
@@ -501,7 +501,7 @@ export function TrendsTab({
             <span className="text-sm font-bold text-[#111318]">数据备份</span>
             {needsBackup && <span className="h-2 w-2 rounded-full bg-[#F59E0B]" title="建议备份" />}
           </div>
-          <span className="text-[11px] text-[#6B7280]">防 Safari 清缓存</span>
+          <span className="text-[11px] text-[#596273]">防 Safari 清缓存</span>
         </div>
 
         <div className="mt-3 grid grid-cols-3 gap-2">
@@ -546,7 +546,7 @@ export function TrendsTab({
                 playTick(settings.soundEnabled);
                 setConfirmReset(true);
               }}
-              className="tactile flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#F5F6F9] py-2 text-xs font-medium text-[#6B7280] hover:text-[#111318]"
+              className="tactile flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#F5F6F9] py-2 text-xs font-medium text-[#596273] hover:text-[#111318]"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span>清空演示记录，从今天重新开始</span>
@@ -597,7 +597,7 @@ export function TrendsTab({
               <button
                 type="button"
                 onClick={() => setWeightSheetOpen(false)}
-                className="hw-btn flex h-8 w-8 items-center justify-center rounded-full text-[#6B7280]"
+                className="hw-btn flex h-8 w-8 items-center justify-center rounded-full text-[#596273]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -643,7 +643,7 @@ export function TrendsTab({
               <button
                 type="button"
                 onClick={() => setImportOpen(false)}
-                className="hw-btn flex h-8 w-8 items-center justify-center rounded-full text-[#6B7280]"
+                className="hw-btn flex h-8 w-8 items-center justify-center rounded-full text-[#596273]"
               >
                 <X className="h-4 w-4" />
               </button>
