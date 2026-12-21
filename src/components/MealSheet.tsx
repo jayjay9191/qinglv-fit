@@ -102,8 +102,8 @@ export function MealSheet({
 
   if (!open) return null;
 
-  const quickLog = (name: string, kcal: number, protein: number, carb?: number, fat?: number, parts?: MealEntry['parts']) => {
-    onLogMeal({ name, kcal, protein, carb, fat, parts });
+  const quickLog = (name: string, kcal: number, protein: number, carb?: number, fat?: number, parts?: MealEntry['parts'], demo?: boolean) => {
+    onLogMeal({ name, kcal, protein, carb, fat, parts, demo });
     playSuccess(soundEnabled);
     triggerHaptic(10);
     onClose();
@@ -219,7 +219,7 @@ export function MealSheet({
               soundEnabled={soundEnabled}
               onUpdateSettings={onUpdateSettings}
               memory={memory}
-              onConfirmMeal={(m) => quickLog(m.name, m.kcal, m.protein, m.carb, m.fat, m.parts)}
+              onConfirmMeal={(m) => quickLog(m.name, m.kcal, m.protein, m.carb, m.fat, m.parts, m.demo)}
             />
           )}
 
@@ -413,7 +413,7 @@ export function MealSheet({
                           <button
                             key={rm.id}
                             type="button"
-                            onClick={() => quickLog(rm.name, rm.kcal, rm.protein, rm.carb, rm.fat, Array.isArray(rm.parts) ? rm.parts.map(part => ({ ...part, corrected: false })) : undefined)}
+                            onClick={() => quickLog(rm.name, rm.kcal, rm.protein, rm.carb, rm.fat, Array.isArray(rm.parts) ? rm.parts.map(part => ({ ...part, corrected: false })) : undefined, rm.demo)}
                             className="hw-btn flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium text-[#111318]"
                           >
                             <span className="max-w-[120px] truncate">{rm.name}</span>

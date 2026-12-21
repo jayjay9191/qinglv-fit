@@ -17,6 +17,7 @@ export interface MealPart {
 }
 
 export interface MealEntry {
+  demo?: boolean;
   parts?: MealPart[];
   id: string;
   name: string;
@@ -115,6 +116,11 @@ export interface MealPlanItem {
 }
 
 export interface ActivePlan {
+  reviewedOn?: string;
+  previousReview?: {
+    plan: Omit<ActivePlan, 'previousReview'>;
+    kcal?: number;
+  };
   title: string;
   citation: string;
   updatedAt: string;

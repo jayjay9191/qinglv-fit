@@ -179,6 +179,7 @@ export function PhotoMealPanel({
       protein: totals.protein,
       carb: totals.carb,
       fat: totals.fat,
+      demo: result?.source === 'demo',
       parts: result?.source === 'demo' ? undefined : active.map(it => ({
         name: it.name, grams: it.grams, kcalPer100g: it.kcalPer100g,
         proteinPer100g: it.proteinPer100g, carbPer100g: it.carbPer100g, fatPer100g: it.fatPer100g,

@@ -202,6 +202,7 @@ export function useFitStore() {
         time: meal.time ?? getTimeStr(),
         isCheat: meal.isCheat,
         parts: meal.parts,
+        demo: meal.demo,
       };
       updateDay((day) => ({
         ...day,
@@ -393,6 +394,8 @@ export function useFitStore() {
     setState((prev) => ({
       ...prev,
       settings: { ...prev.settings, ...patch },
+      activePlan: patch.kcalTarget !== undefined && prev.activePlan.previousReview
+        ? { ...prev.activePlan, previousReview: undefined } : prev.activePlan,
     }));
   }, []);
 
@@ -405,11 +408,11 @@ export function useFitStore() {
   }, [science, updateSettings]);
 
   // Direct agentic plan mutation: Coach writes targets & weekly schedule straight into live app
-  const applyPlanPatch = useCallback((patch: PlanPatch) => {
+  const applyPlanPatch = useCallback((patch: PlanPatch, review = false) => {
     setState((prev) => {
       const nextSettings: AppSettings = { ...prev.settings };
-      if (typeof patch.kcalTarget === 'number' && patch.kcalTarget >= 1200) {
-        nextSettings.kcalTarget = Math.round(patch.kcalTarget);
+      if (typeof patch.kcalTarget === 'number' && Number.isFinite(patch.kcalTarget)) {
+        nextSettings.kcalTarget = Math.max(science.safeKcalMin, Math.round(patch.kcalTarget));
       }
       if (typeof patch.proteinTarget === 'number' && patch.proteinTarget >= 50) {
         nextSettings.proteinTarget = Math.round(patch.proteinTarget);
@@ -432,8 +435,15 @@ export function useFitStore() {
         nextSettings.fastingEnabled = true;
       }
 
+      const previousPlan = { ...prev.activePlan };
+      delete previousPlan.previousReview;
       const nextPlan: ActivePlan = {
         ...prev.activePlan,
+        reviewedOn: review ? getLocalDateStr() : prev.activePlan.reviewedOn,
+        previousReview: review ? {
+          plan: previousPlan,
+          kcal: patch.kcalTarget === undefined ? undefined : prev.settings.kcalTarget,
+        } : undefined,
         title: patch.title ?? prev.activePlan.title,
         citation: patch.citation ?? prev.activePlan.citation,
         updatedAt: getLocalDateStr(),
@@ -448,7 +458,20 @@ export function useFitStore() {
         activePlan: nextPlan,
       };
     });
-  }, []);
+  }, [science.safeKcalMin]);
+
+  const undoReview = useCallback(() => {
+    setState(prev => {
+      const previous = prev.activePlan.previousReview;
+      if (!previous) return prev;
+      return {
+        ...prev, activePlan: previous.plan,
+        settings: previous.kcal === undefined ? prev.settings : {
+          ...prev.settings, kcalTarget: Math.max(science.safeKcalMin, previous.kcal),
+        },
+      };
+    });
+  }, [science.safeKcalMin]);
 
   const resetForFreshStart = useCallback(() => {
     const todayStr = getLocalDateStr();
@@ -458,6 +481,7 @@ export function useFitStore() {
       return {
         ...prev,
         days: {},
+        activePlan: { ...prev.activePlan, reviewedOn: undefined, previousReview: undefined },
         weights: [{ date: todayStr, kg: curWeight }],
         settings: {
           ...prev.settings,
@@ -644,6 +668,7 @@ export function useFitStore() {
     updateSettings,
     applyScienceTargets,
     applyPlanPatch,
+    undoReview,
     resetForFreshStart,
     exportJson,
     importJson,

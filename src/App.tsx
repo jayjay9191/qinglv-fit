@@ -27,6 +27,7 @@ import { WorkoutCard } from './components/WorkoutCard';
 import { getTimeAtmosphere, translateRemainingKcal } from './data/presets';
 import { getLocalDateStr, useFitStore } from './store/useFitStore';
 import { evaluateStrictCoach, getTodaySchedule } from './utils/coach';
+import { reviewPlan } from './utils/adaptiveCoach';
 import { mealMemory } from './utils/mealMemory';
 import { playTick } from './utils/sound';
 
@@ -126,10 +127,10 @@ export default function App() {
     }
     const rem = summary.remainingKcal;
     if (rem < 0) {
-      const walkMin = Math.max(15, Math.round(Math.abs(rem) / 6));
+
       return [
-        `已超 ${Math.abs(rem)} kcal · 户外快走 ${walkMin} 分钟可抵消`,
-        '立刻停口 · 今晚仅喝白开水或无糖乌龙茶',
+        `已超预算约 ${Math.abs(rem)} kcal，先核对份量`,
+        '下顿按原计划吃，不用额外加练',
       ];
     }
     if (rem < 220) {
@@ -153,18 +154,23 @@ export default function App() {
     ];
   }, [summary.remainingKcal, today.cheatUsed]);
 
+  const reviewDate = getLocalDateStr();
+  const review = useMemo(() => reviewPlan(state, reviewDate, science.safeKcalMin),
+    [state, reviewDate, science.safeKcalMin]);
   const coachInput = useMemo(
     () => ({
       today,
       settings,
       science,
       latestWeight,
-      weights: state.weights,
+      review,
+      schedule: state.activePlan.weekSchedule,
+      isToday,
       summary,
       weeklyStats,
       cheatStatus,
     }),
-    [today, settings, science, latestWeight, state.weights, summary, weeklyStats, cheatStatus]
+    [today, settings, science, latestWeight, review, state.activePlan.weekSchedule, isToday, summary, weeklyStats, cheatStatus]
   );
 
   const coachSnapshot = useMemo(() => evaluateStrictCoach(coachInput), [coachInput]);
@@ -430,7 +436,7 @@ export default function App() {
                   <div className="mt-2 flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => openCoach('blueprint')}
+                      onClick={() => openCoach('weekly')}
                       className="tactile flex h-8 items-center gap-1 rounded-xl bg-[#ECFDF5] px-2.5 text-xs font-semibold text-[#047857]"
                     >
                       <CalendarDays className="h-3 w-3" />
@@ -790,7 +796,7 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() => openCoach('blueprint')}
+            onClick={() => openCoach('weekly')}
             className="tactile flex h-11 flex-1 items-center justify-center gap-1 rounded-full text-[13px] font-semibold text-[#596273]"
           >
             <MessageSquareText className="h-4 w-4" />
@@ -842,7 +848,7 @@ export default function App() {
         onApplyPlanPatch={store.applyPlanPatch}
         onQuickWater={(ml) => handleAddWaterWithUndo(ml, 'water')}
         onOpenMeal={() => setMealSheetOpen(true)}
-        onQuickWorkout={handleAddWorkoutWithUndo}
+        onUndoReview={store.undoReview}
       />
       <ScienceModal
         open={scienceOpen}

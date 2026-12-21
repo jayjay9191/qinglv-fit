@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import {
-  AlertOctagon,
   Bot,
   CalendarDays,
   Check,
@@ -10,7 +9,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { WORKOUT_MODES } from '../data/presets';
-import type { ActivePlan, AppSettings, PlanPatch, WorkoutMode } from '../types';
+import type { ActivePlan, AppSettings, PlanPatch } from '../types';
 import {
   askCoachLLM,
   getCoachBlueprints,
@@ -20,7 +19,6 @@ import {
   type CoachSeverity,
   type CoachSnapshot,
 } from '../utils/coach';
-import { calcWorkoutKcal, type IntensityLevel } from '../utils/science';
 import { playSuccess, playTick, triggerHaptic } from '../utils/sound';
 import { AiKeyBar } from './AiKeyBar';
 import { CoachAvatar } from './CoachAvatar';
@@ -36,17 +34,10 @@ interface CoachSheetProps {
   settings: AppSettings;
   onClose: () => void;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
-  onApplyPlanPatch: (patch: PlanPatch) => void;
+  onApplyPlanPatch: (patch: PlanPatch, review?: boolean) => void;
   onQuickWater: (ml: number) => void;
   onOpenMeal: () => void;
-  onQuickWorkout: (
-    modes: WorkoutMode[],
-    tags: string[],
-    minutes: number,
-    kcal: number,
-    intensity: IntensityLevel,
-    met: number
-  ) => void;
+  onUndoReview: () => void;
 }
 
 interface ChatMsg {
@@ -67,10 +58,9 @@ const SEV_STYLE: Record<
 };
 
 const QUICK_QUESTIONS = [
-  '制定冲刺计划',
-  '热量改1600 喝水2800 每周4练',
+  '根据记录调整计划',
   '下顿食堂吃啥？',
-  '今天偷懒了怎么补？',
+  '今天怎么训练？',
 ];
 
 function summarizePatch(patch: PlanPatch): string[] {
@@ -98,25 +88,26 @@ export function CoachSheet({
   onApplyPlanPatch,
   onQuickWater,
   onOpenMeal,
-  onQuickWorkout,
+  onUndoReview,
 }: CoachSheetProps) {
   const [tab, setTab] = useState<CoachTab>(initialTab);
-  const [lastInitTab, setLastInitTab] = useState<CoachTab>(initialTab);
+  const [wasOpen, setWasOpen] = useState(open);
   const [messages, setMessages] = useState<ChatMsg[]>([
     {
       id: 'init',
       role: 'assistant',
       content:
-        '我是你的铁律 AI 私教。你可以直接发指令让我帮你改网页计划（比如“制定冲刺计划”或“热量改1600 喝水2800 每周4练”），确认后一键写入！',
+        '我会结合近两周记录回答。调整建议在「动态计划」里，确认后才生效。',
     },
   ]);
+  const { review } = coachInput;
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
-  if (initialTab !== lastInitTab) {
-    setLastInitTab(initialTab);
-    setTab(initialTab);
+  if (wasOpen !== open) {
+    setWasOpen(open);
+    if (open) setTab(initialTab);
   }
 
   const blueprints = useMemo(() => getCoachBlueprints(coachInput.science), [coachInput.science]);
@@ -156,15 +147,6 @@ export function CoachSheet({
     } else if (p.type === 'open_meal') {
       onClose();
       setTimeout(() => onOpenMeal(), 120);
-    } else if (p.type === 'log_workout') {
-      const { effectiveMet, kcal } = calcWorkoutKcal(
-        p.met,
-        p.intensity,
-        coachInput.latestWeight,
-        p.minutes
-      );
-      onQuickWorkout(p.modes, p.tags, p.minutes, kcal, p.intensity, effectiveMet);
-      onClose();
     }
   };
 
@@ -180,7 +162,7 @@ export function CoachSheet({
     try {
       const result = await askCoachLLM(
         clean,
-        nextHistory.map((m) => ({ role: m.role, content: m.content })),
+        messages.filter(m => m.id !== 'init').map((m) => ({ role: m.role, content: m.content })),
         coachInput
       );
       setMessages((prev) => [
@@ -237,7 +219,7 @@ export function CoachSheet({
                 </span>
               </div>
               <div className="text-[11px] text-[#6B7280]">
-                可直接规划并修改网页计划 · {hasApiKey ? '云端AI已连' : '本地专家引擎'}
+                {hasApiKey ? '已配置 AI · 提问时发送身体数据和记录摘要' : '本机分析 · 无需密钥'}
               </div>
             </div>
           </div>
@@ -256,9 +238,9 @@ export function CoachSheet({
           <div className="grid grid-cols-4 rounded-full bg-[#F3F4F7] p-1">
             {(
               [
-                ['plan', '今日处方'],
-                ['blueprint', '制定计划'],
-                ['weekly', '周严审'],
+                ['weekly', '动态计划'],
+                ['plan', '今日建议'],
+                ['blueprint', '我的计划'],
                 ['ask', '问私教'],
               ] as Array<[CoachTab, string]>
             ).map(([k, label]) => (
@@ -269,7 +251,7 @@ export function CoachSheet({
                   playTick(settings.soundEnabled);
                   setTab(k);
                 }}
-                className={`rounded-full py-1.5 text-[11px] font-semibold transition-all ${
+                className={`rounded-full py-2 text-xs font-semibold transition-colors ${
                   tab === k ? 'bg-white text-[#111318] shadow-xs' : 'text-[#6B7280]'
                 }`}
               >
@@ -279,7 +261,7 @@ export function CoachSheet({
           </div>
         </div>
 
-        <div className="no-scrollbar flex-1 overflow-y-auto px-4 pb-4">
+        <div key={tab} className="no-scrollbar flex-1 overflow-y-auto px-4 pb-4">
           {tab === 'plan' && (
             <div className="space-y-2.5">
               {snapshot.cards.map((card) => {
@@ -453,43 +435,50 @@ export function CoachSheet({
           )}
 
           {tab === 'weekly' && (
-            <div className="space-y-3">
-              <div className="rounded-2xl border border-[#F59E0B]/25 bg-[#FFFBEB] p-3.5">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-[#B45309]">
-                  <AlertOctagon className="h-4 w-4" />
-                  <span>本周严审结论</span>
-                </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-[#78350F]">
-                  {snapshot.weeklyVerdict}
-                </p>
+            <div className="space-y-3 pb-1">
+              <div className="flex items-center justify-between">
+                <h4 className="text-base font-bold">{review.held ? '本轮观察中' : review.patch ? '建议微调' : '先按原计划执行'}</h4>
+                <span className="text-[11px] text-[#596273]">截至昨日 · 近两周</span>
               </div>
-
-              <div className="space-y-2">
-                {snapshot.weeklyItems.map((item) => {
-                  const st = SEV_STYLE[item.status];
-                  return (
-                    <div
-                      key={item.label}
-                      className="rounded-2xl border border-black/[0.06] bg-[#F5F6F9] p-3"
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <span
-                            className="led-dot"
-                            style={{ backgroundColor: st.led, borderColor: st.led }}
-                          />
-                          <span className="text-xs font-bold text-[#111318]">{item.label}</span>
-                        </div>
-                        <span className="text-[10px] font-bold" style={{ color: st.text }}>
-                          {item.status === 'ok' ? '达标' : item.status === 'warn' ? '需改进' : '红牌'}
-                        </span>
-                      </div>
-                      <div className="mono mt-1 text-[10px] text-[#6B7280]">{item.citation}</div>
-                      <p className="mt-1 text-xs leading-relaxed text-[#374151]">{item.detail}</p>
+              <div className="divide-y divide-black/5 rounded-2xl bg-[#F5F6F9] px-3">
+                {review.rows.map(row => (
+                  <div key={row.label} className="flex items-center justify-between gap-2 py-3">
+                    <div>
+                      <div className="text-xs font-semibold">{row.label}</div>
+                      <div className="mt-1 text-[11px] text-[#596273]">{row.detail}</div>
                     </div>
-                  );
-                })}
+                    <span className="shrink-0 text-sm font-bold tabular-nums">{row.value}</span>
+                  </div>
+                ))}
               </div>
+              <div className="space-y-1 text-xs leading-relaxed text-[#4B5563]">
+                {review.notes.map(note => <p key={note}>{note}</p>)}
+              </div>
+              {review.patch && (
+                <div className="space-y-2 rounded-2xl bg-[#ECFDF5] p-3">
+                  {review.changes.map(change => <p key={change} className="break-words text-xs font-semibold leading-relaxed text-[#065F46]">{change}</p>)}
+                  <button type="button" className="tactile h-11 w-full rounded-xl bg-[#047857] text-sm font-semibold text-white"
+                    onClick={() => {
+                      onApplyPlanPatch(review.patch!, true);
+                      playSuccess(settings.soundEnabled);
+                    }}>采用调整</button>
+                </div>
+              )}
+              {activePlan.previousReview && review.held && (
+                <button type="button" className="hw-btn h-10 w-full rounded-xl text-xs font-semibold"
+                  onClick={onUndoReview}>
+                  撤销本轮调整
+                </button>
+              )}
+              <details className="text-[11px] leading-relaxed text-[#596273]">
+                <summary className="py-2">如何判断与调整</summary>
+                近 7 天与此前 7 天比较。饮食均值只用每天至少两餐的记录，排除带标记的示例和放纵日。两周各称重至少 3 天才比较均值。
+                若周均下降超过 0.9 kg 且两周各有至少 5 天多餐记录，近周均值达到目标的 90%，可建议增加 100 kcal。两周都有训练但均未达标且合计至少 3 天时，按训练日时长中位数缩短课程。
+                饮食记录蛋白低于目标时，优先从已记餐食中选择热量相近、蛋白更高的一餐。以上为应用规则，非医疗处方。参考
+                <a href="https://www.cdc.gov/healthy-weight-growth/losing-weight/index.html" target="_blank" rel="noreferrer" className="text-[#047857] underline">CDC 体重管理指南</a>。
+              </details>
+              <button type="button" className="tactile h-10 w-full rounded-xl bg-[#F5F6F9] text-xs font-semibold text-[#047857]"
+                onClick={() => setTab('blueprint')}>查看当前餐单与周安排</button>
             </div>
           )}
 
