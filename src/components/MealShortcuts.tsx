@@ -18,7 +18,7 @@ export function BriefEntry({value,save}:{value?:BriefMeal;save:(v?:BriefMeal)=>v
       <div className="flex items-center gap-2">
         <input className="min-w-0 flex-1 rounded-xl bg-white p-2.5 text-base placeholder:text-xs focus:outline-emerald-600" aria-label="未记部分估算热量" inputMode="numeric" maxLength={4} value={amount} placeholder="估算 kcal · 可不填" onChange={e=>{if(/^\d*$/.test(e.target.value))set(e.target.value)}}/>
         {value&&<button onClick={()=>save()} className="min-h-11">移除</button>}
-        <button onClick={()=>save({label,kcal:amount?Number(amount):undefined})} disabled={!!amount&&!Number(amount)} className="tactile min-h-11 rounded-xl bg-emerald-700 px-4 text-white disabled:opacity-40">存简记</button>
+        <button onClick={()=>save({label,kcal:amount?Number(amount):undefined})} disabled={!!amount&&!Number(amount)} className="tactile min-h-11 rounded-xl apple-btn-primary px-4">存简记</button>
       </div>
     </div>
   </details>;

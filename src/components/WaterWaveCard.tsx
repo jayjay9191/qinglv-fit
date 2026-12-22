@@ -41,7 +41,7 @@ export function WaterWaveCard({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const targetRatioRef = useRef(0);
   const splashRef = useRef<(normX: number, strength: number, spawnBubbles: number) => void>(() => {});
-  const [floatPop, setFloatPop] = useState<{ id: number; text: string; left: string } | null>(null);
+  const [floatPop, setFloatPop] = useState<{ id: number; text: string } | null>(null);
   const badgeTimerRef = useRef<number | null>(null);
   const [drinkSheet, setDrinkSheet] = useState<'tea' | 'coffee' | null>(null);
   const [drinkMl, setDrinkMl] = useState(500);
@@ -291,7 +291,6 @@ export function WaterWaveCard({
     setFloatPop({
       id: Date.now(),
       text: `+${effective}ml`,
-      left: `${Math.round(normX * 100)}%`,
     });
     badgeTimerRef.current = window.setTimeout(() => {
       setFloatPop(null);
@@ -314,17 +313,6 @@ export function WaterWaveCard({
           aria-hidden
           className="pointer-events-none absolute inset-0 h-full w-full"
         />
-
-        {floatPop && (
-          <span
-            key={floatPop.id}
-            aria-hidden
-            className="animate-float-up mono pointer-events-none absolute bottom-12 z-20 -translate-x-1/2 rounded-full bg-[#0EA5E9] px-2.5 py-0.5 text-[11px] font-bold text-white shadow-sm"
-            style={{ left: floatPop.left }}
-          >
-            {floatPop.text}
-          </span>
-        )}
 
         <div className="relative z-10">
           <div className="flex items-center justify-between">
@@ -356,12 +344,16 @@ export function WaterWaveCard({
 
             <div className="flex items-center gap-1.5">
               <span
-                className={`mono inline-flex items-center gap-0.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold backdrop-blur-sm ${
+                className={`relative mono inline-flex items-center gap-0.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold backdrop-blur-sm ${
                   pct >= 100
                     ? 'bg-[#ECFDF5]/95 text-[#059669] ring-1 ring-[#10B981]/30'
                     : 'bg-[#F0F9FF] text-[#0369A1]'
                 }`}
               >
+                {floatPop && <span key={floatPop.id} aria-hidden
+                  className="water-pop absolute inset-y-0 left-1/2 flex -translate-x-1/2 items-center whitespace-nowrap rounded-full bg-sky-700 px-2 text-white">
+                  {floatPop.text}
+                </span>}
                 {pct >= 100 ? (
                   <>
                     <Check className="h-3 w-3 stroke-[2.5]" />
@@ -406,7 +398,7 @@ export function WaterWaveCard({
             <button
               type="button"
               onClick={() => triggerDrink(250, 'water', 0.14)}
-              className="tactile mono flex h-11 flex-col items-center justify-center rounded-xl bg-[#E0F2FE] text-sm font-bold text-[#0369A1]"
+              className="tactile mono flex h-11 flex-col items-center justify-center water-glass water-first rounded-2xl text-sm font-bold text-[#0369A1]"
             >
               <span>+250</span>
               <span className="text-[10px] font-medium text-[#0369A1]">ml</span>
@@ -414,7 +406,7 @@ export function WaterWaveCard({
             <button
               type="button"
               onClick={() => triggerDrink(500, 'water', 0.38)}
-              className="hw-btn mono flex h-11 flex-col items-center justify-center rounded-xl bg-white/90 text-sm font-bold text-[#111318] backdrop-blur-sm"
+              className="hw-btn mono flex h-11 flex-col items-center justify-center water-glass rounded-2xl text-sm font-bold text-[#111318] backdrop-blur-sm"
             >
               <span>+500</span>
               <span className="text-[10px] font-normal text-[#6B7280]">ml</span>
@@ -426,7 +418,7 @@ export function WaterWaveCard({
                 setDrinkMl(500);
                 setDrinkSheet('tea');
               }}
-              className="hw-btn flex h-11 flex-col items-center justify-center rounded-xl bg-white/90 text-xs font-semibold text-[#059669] backdrop-blur-sm"
+              className="hw-btn flex h-11 flex-col items-center justify-center water-glass rounded-2xl text-xs font-semibold text-[#059669] backdrop-blur-sm"
             >
               <span className="flex items-center gap-1">
                 <Leaf className="h-3 w-3" />
@@ -441,7 +433,7 @@ export function WaterWaveCard({
                 setDrinkMl(350);
                 setDrinkSheet('coffee');
               }}
-              className="hw-btn flex h-11 flex-col items-center justify-center rounded-xl bg-white/90 text-xs font-semibold text-[#92400E] backdrop-blur-sm"
+              className="hw-btn flex h-11 flex-col items-center justify-center water-glass rounded-2xl text-xs font-semibold text-[#92400E] backdrop-blur-sm"
             >
               <span className="flex items-center gap-1">
                 <Coffee className="h-3 w-3" />

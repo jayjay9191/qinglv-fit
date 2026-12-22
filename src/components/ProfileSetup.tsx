@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Leaf, ChevronRight, ArrowLeft, House, GraduationCap, Dumbbell, BriefcaseBusiness, Clock3, ShieldCheck } from 'lucide-react';
 import type { AppSettings } from '../types';
 import type { useFitStore } from '../store/useFitStore';
@@ -8,16 +8,52 @@ import { ScienceModal } from './ScienceModal';
 
 const sceneIcons = {home:House, campus:GraduationCap, gym:Dumbbell, travel:BriefcaseBusiness, busy:Clock3};
 type Store = ReturnType<typeof useFitStore>;
-const primary = 'transition-colors tactile flex w-full h-12 items-center justify-center rounded-2xl bg-[#087c5b] text-white text-sm font-semibold disabled:opacity-40';
+const primary = 'transition-colors tactile flex w-full h-12 items-center justify-center rounded-2xl apple-btn-primary text-sm font-semibold';
 const field = 'mt-1 block w-full min-w-0 rounded-xl bg-[#f4f6f8] px-3 h-12 text-base text-gray-900 outline-emerald-600';
 const wrap = 'min-h-dvh mx-auto max-w-[430px] px-5 pt-safe pb-10 text-[#111318] text-sm';
 function Backup({store}:{store:Store}) {
-  return <div className="flex justify-center gap-6 py-3 text-xs text-gray-600">
-    <label className="cursor-pointer">导入备份<input hidden type="file" accept=".json" onChange={async e=>{
-      const file=e.target.files?.[0]; if (!file || !confirm('用备份替换本机记录？')) return;
-      if (store.importJson(await file.text())) location.reload(); else alert('无法读取这份备份，原记录未改动。');
-    }}/></label>
-    <a download="轻律记录.json" href={'data:application/json;charset=utf-8,'+encodeURIComponent(store.exportJson())}>导出记录</a>
+  const picker=useRef<HTMLInputElement>(null);
+  const [file,select]=useState<File>();
+  const [message,notify]=useState('');
+  const [busy,setBusy]=useState(false);
+  async function restore(){
+    if(!file || busy)return;
+    setBusy(true);
+    try {
+      if(store.importJson(await file.text())) { location.reload(); return; }
+      notify('无法读取这份备份，原记录未改动。');
+    } catch { notify('无法读取文件，请重新选择。'); }
+    finally { select(undefined); setBusy(false); }
+  }
+  function download(){
+    try {
+      const url=URL.createObjectURL(new Blob([store.exportJson()],{type:'application/json'}));
+      const link=document.createElement('a');
+      link.href=url;
+      link.download='轻律记录.json';
+      document.body.append(link);
+      try { link.click(); }
+      finally { link.remove(); setTimeout(()=>URL.revokeObjectURL(url),30000); }
+      store.updateSettings({lastBackupAt:new Date().toISOString()});
+      notify('已发起下载，请确认文件已保存。');
+    } catch { notify('未能导出，请重试。'); }
+  }
+  return <div className="py-3 text-center text-xs text-gray-600">
+    <input ref={picker} hidden type="file" accept=".json" onChange={e=>{
+      select(e.target.files?.[0]); e.target.value=''; notify('');
+    }}/>
+    <div className="flex justify-center gap-6">
+      <button disabled={busy} onClick={()=>picker.current?.click()}>导入备份</button>
+      <button disabled={busy} onClick={download}>导出记录</button>
+    </div>
+    {file && <div className="fit-arrive rounded-2xl bg-white p-3">
+      <p role="alert" className="break-all">用「{file.name}」替换本机记录？</p>
+      <div className="mt-2 flex justify-center gap-4">
+        <button disabled={busy} onClick={()=>select(undefined)}>取消</button>
+        <button disabled={busy} className="apple-btn-tinted rounded-full px-4 font-semibold" onClick={restore}>确认导入</button>
+      </div>
+    </div>}
+    <span role="status">{message}</span>
   </div>;
 }
 export function Journal({store,edit}:{store:Store;edit:()=>void}) {

@@ -4,19 +4,19 @@ export function newestMeals(meals: MealEntry[]) {
   return [...meals].sort((a,b) => (b.time ?? '').localeCompare(a.time ?? ''));
 }
 
-// Roll back just this entry. Preserve feedback and unrelated changes made during the toast.
-export function undoMeal(day: DayRecord, before: DayRecord, id: string): DayRecord {
-  const index = before.meals.findIndex(m => m.id === id);
-  const current = day.meals.find(m => m.id === id);
-  const meals = day.meals.filter(m => m.id !== id);
-  if (index >= 0) {
-    const old = before.meals[index];
-    meals.splice(index, 0, current ? { ...old, fullness: current.fullness } : old);
-  }
-  const canRestore = !day.dietLog && !day.brief && !day.cheatUsed &&
-    before.dietLog === '完整' && meals.length === before.meals.length &&
-    meals.every((m,i) => m.id === before.meals[i].id);
-  return { ...day, meals, dietLog: canRestore ? '完整' : day.dietLog };
+// One inverse operation per toast. Feedback remains independent of nutrition edits.
+export function mealSnapshot(day:DayRecord, id:string) {
+  const index=day.meals.findIndex(m=>m.id===id);
+  return {id,index,entry:day.meals[index],dietLog:day.dietLog};
+}
+
+export function undoMeal(day:DayRecord, before:ReturnType<typeof mealSnapshot>):DayRecord {
+  const {id,index,entry}=before;
+  const current=day.meals.find(m=>m.id===id);
+  const meals=day.meals.filter(m=>m.id!==id);
+  if(entry) meals.splice(index,0,current && current.fullness!==entry.fullness ? {...entry,fullness:current.fullness} : entry);
+  const restore=!day.dietLog && !day.brief && !day.cheatUsed && before.dietLog==='完整';
+  return {...day,meals,dietLog:restore?'完整':day.dietLog};
 }
 
 export function portionBase(name: string) {

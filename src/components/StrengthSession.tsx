@@ -12,7 +12,7 @@ type Props={
   change:(draft?:StrengthDraft)=>void; close:()=>void;
   save:(minutes:number,effort:WorkoutEntry['effort'])=>void;
 };
-const primary='tactile flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-emerald-700 font-bold text-white disabled:opacity-40';
+const primary='tactile flex h-12 w-full items-center justify-center gap-2 rounded-2xl apple-btn-primary font-bold';
 function Rest({until,skip,extend}:{until:number;skip:()=>void;extend:()=>void}){
   const [now,tick]=useState(Date.now);
   const seconds=Math.max(0,Math.ceil((until-now)/1000));

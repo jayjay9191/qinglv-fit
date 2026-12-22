@@ -60,6 +60,7 @@ export default function App() {
   const store = useFitStore();
   const [tab, setTab] = useState<MainTab>('today');
   const [energyOpen, setEnergyOpen] = useState(false);
+  const [sceneOpen, setSceneOpen] = useState(false);
   const [glance, setGlance] = useState(false);
   const [editingMeal, setEditingMeal] = useState<MealEntry | null>(null);
   const [mealTime, setMealTime] = useState('');
@@ -223,7 +224,7 @@ export default function App() {
   ) => {
     const created = store.addWorkout(modes, tags, minutes, kcal, intensity, met, lifts, effort);
     showUndoToast(effort==='吃力'?'训练已记 · 今天先恢复':`已练 ${created.minutes} 分钟 · 消耗约 ${created.kcal} kcal`, () =>
-      store.undoWorkout(created)
+      store.undoWorkout(created.id)
     );
     return created;
   };
@@ -252,12 +253,12 @@ export default function App() {
   if (settings.profileMode !== 'guided' || latestWeight < 18.5 * (settings.heightCm/100)**2) return <Journal store={store} edit={()=>configure(true)}/>;
 
   return (
-    <div className="relative z-10 min-h-dvh text-[#111318]">
+    <div className="relative z-10 min-h-dvh text-[#111318]" data-light={atmosphere.greeting}>
       <div className="mx-auto min-h-dvh w-full max-w-[430px] px-4 pt-safe pb-nav-safe">
         {/* Clean Daylight Top Bar */}
         <header className="mb-3.5 flex items-center justify-between gap-2 pt-1">
           <div className="flex min-w-0 items-center gap-2">
-            <div className="flex shrink-0 items-center rounded-full border border-black/[0.07] bg-white p-0.5 shadow-2xs">
+            <div className="apple-glass-pill flex h-10 shrink-0 items-center rounded-full">
               <button
                 type="button"
                 onClick={() => {
@@ -293,7 +294,7 @@ export default function App() {
 
             {/* 3-Pillar Daily Status Micro-LEDs (控卡 · 蛋白 · 喝水) */}
             <button type="button" onClick={() => setGlance(!glance)} aria-expanded={glance}
-              className="tactile flex h-9 w-10 items-center justify-center gap-1 rounded-full"
+              className="apple-glass-pill flex size-10 items-center justify-center gap-1 rounded-full"
               title="今日三环：热量控稳 / 蛋白保肌 / 饮水达标"
               aria-label="今日三环完成度"
             >
@@ -352,15 +353,30 @@ export default function App() {
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            <select aria-label="切换生活场景" className="h-10 rounded-full bg-white px-3 shadow-2xs text-xs font-semibold text-emerald-800"
-              value={settings.scene} onChange={e=>{ store.applyPlanPatch({scene:e.target.value as Scene}); openCoach('blueprint') }}>
-              {Object.entries(scenes).map(([k,v])=><option key={k} value={k}>{v}</option>)}
-            </select>
+            <button aria-label="切换生活场景" aria-description={scenes[settings.scene ?? 'home']} aria-haspopup="dialog" aria-expanded={sceneOpen}
+              className="apple-glass-pill flex h-10 items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-emerald-800"
+              onClick={()=>setSceneOpen(true)}>
+              {scenes[settings.scene ?? 'home']}<ChevronDown size={14}/>
+            </button>
+            {sceneOpen && <BottomSheet label="切换生活场景" onClose={()=>setSceneOpen(false)}>
+              <div className="pb-safe px-5">
+                <h2 className="mb-3 text-base font-bold">切换生活场景</h2>
+                {Object.entries(scenes).map(([key,label])=><button key={key}
+                  aria-pressed={key===settings.scene}
+                  className="mb-1 flex h-12 w-full items-center justify-between rounded-2xl px-4 text-sm font-semibold aria-pressed:bg-emerald-50 aria-pressed:text-emerald-800"
+                  onClick={()=>{
+                    setSceneOpen(false);
+                    if(key===settings.scene)return;
+                    store.applyPlanPatch({scene:key as Scene});
+                    openCoach('blueprint');
+                  }}>{label}{key===settings.scene && <span className="text-xs">当前</span>}</button>)}
+              </div>
+            </BottomSheet>}
             <button
               type="button"
               onClick={() => store.updateSettings({ soundEnabled: !settings.soundEnabled })}
               aria-label="音效开关"
-              className="hw-btn flex h-10 w-10 items-center justify-center rounded-full text-[#6B7280]"
+              aria-pressed={settings.soundEnabled} className="apple-glass-pill flex h-10 w-10 items-center justify-center rounded-full text-[#6B7280]"
             >
               {settings.soundEnabled ? (
                 <Volume2 className="h-3.5 w-3.5 text-[#10B981]" />
@@ -373,7 +389,7 @@ export default function App() {
 
         {store.saveError && <p role="alert" className="mb-2 text-sm text-red-700">本机保存失败，请先在趋势页导出备份。</p>}
         {tab === 'today' ? (
-          <main className="space-y-3">
+          <main className="space-y-3.5">
             <TodayCoach key={selectedDate} input={coachInput} snapshot={coachSnapshot} act={followCoach}
               review={()=>openCoach(coachSnapshot.focus.action==='review'?'plan':'weekly')}
               check={store.checkIn} feel={store.setFeeling}/>
@@ -397,7 +413,7 @@ export default function App() {
                         setScienceOpen(true);
                       }}
                       aria-label="查看估算方法与资料来源"
-                      className="tactile inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[11px] font-medium text-[#4B5563] hover:bg-[#ECFDF5] hover:text-[#059669]"
+                      className="tactile -my-3 inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[11px] font-medium text-[#4B5563] hover:bg-[#ECFDF5] hover:text-[#059669]"
                     >
                       <Info className="h-2.5 w-2.5" />
                       <span>依据</span>
@@ -478,7 +494,7 @@ export default function App() {
                       strokeDashoffset={ringC * (1 - progress)}
                       opacity={progress > 0 ? 1 : 0}
                       transform="rotate(-90 52 52)"
-                      className="transition-all duration-500 ease-out"
+                      className={`transition-all duration-500 ease-out ${ringColor === '#10B981' ? 'energy-glow' : ''}`}
                     />
                     <circle
                       cx="52" cy={52 - ringR} r="2.25" fill="white"
@@ -500,7 +516,7 @@ export default function App() {
               </div>
 
               {/* Unified Soft Light Instrument Tray */}
-              <div className="relative z-10 mt-3 rounded-2xl bg-[#F5F7F9] px-3 pb-2 pt-3">
+              <div className="relative z-10 mt-3 rounded-[18px] bg-[#F5F7F9] px-3 pb-2 pt-3">
                 <div className="mb-1.5 flex items-center justify-between text-xs">
                   <div className="flex items-center gap-1.5">
                     <span className="font-semibold text-[#374151]">蛋白质</span>
@@ -728,7 +744,7 @@ export default function App() {
           className="fit-arrive fixed inset-x-0 z-[45] mx-auto flex max-w-[430px] justify-center px-5 pointer-events-none"
           style={{ bottom: 'calc(84px + env(safe-area-inset-bottom, 0px))' }}
         >
-          <div className="fit-undo pointer-events-auto relative flex items-center gap-3 overflow-hidden rounded-full bg-[#111318] py-2 pl-4 pr-2 text-xs text-white shadow-[0_12px_28px_rgba(17,19,24,0.28)]">
+          <div className="fit-undo pointer-events-auto relative flex items-center gap-3 overflow-hidden apple-glass-pill rounded-full py-1 pl-4 pr-1 text-xs text-slate-900">
             <span role="status" className="max-w-[220px] truncate font-medium">{undoToast.message}</span>
             <button
               type="button"
@@ -737,7 +753,7 @@ export default function App() {
                 undoToast.onUndo();
                 setUndoToast(null);
               }}
-              className="tactile flex shrink-0 items-center gap-1 rounded-full bg-white/15 px-3 py-1.5 text-xs font-semibold text-[#34D399] hover:bg-white/25"
+              className="tactile flex shrink-0 items-center gap-1 rounded-full apple-btn-tinted px-3 text-xs font-semibold"
             >
               <RotateCcw className="h-3 w-3" />
               <span>{undoToast.actionLabel}</span>
@@ -748,61 +764,55 @@ export default function App() {
 
       {/* Frosted Daylight Floating Dock */}
       <nav className="pb-safe fixed inset-x-0 bottom-0 z-40 mx-auto max-w-[430px] px-4 pt-2">
-        <div className="flex items-center justify-between gap-1 rounded-full border border-black/[0.05] bg-white/95 p-1.5 shadow-[0_4px_24px_rgba(17,19,24,0.12)] backdrop-blur-2xl">
-          <button
-            type="button"
-            onClick={() => {
-              playTick(settings.soundEnabled);
-              window.scrollTo({ top: 0, behavior: tab === 'today' && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
-              setTab('today');
-            }}
-            aria-current={tab === 'today' ? 'page' : undefined}
-            className={`tactile flex h-11 flex-1 items-center justify-center gap-1 rounded-full text-[13px] font-semibold ${
-              tab === 'today' ? 'bg-[#E7F8F1] text-[#047857]' : 'text-[#596273]'
-            }`}
-          >
-            <Activity className={`h-4 w-4 ${tab === 'today' ? 'text-[#10B981]' : ''}`} />
-            <span>今日</span>
-          </button>
+        <div className="flex items-center gap-3">
+          <div className="apple-glass-dock flex h-14 flex-1 items-center rounded-full p-[5px]">
+            <button
+              type="button"
+              onClick={() => {
+                playTick(settings.soundEnabled);
+                window.scrollTo({ top: 0, behavior: tab === 'today' && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
+                setTab('today');
+              }}
+              aria-current={tab === 'today' ? 'page' : undefined}
+              className={`tactile flex h-11 flex-1 items-center justify-center gap-1 rounded-full text-[13px] font-semibold ${
+                tab === 'today' ? 'bg-white/90 text-[#047857] shadow-sm' : 'text-[#596273]'
+              }`}
+            >
+              <Activity className={`h-4 w-4 ${tab === 'today' ? 'text-[#10B981]' : ''}`} />
+              <span>今日</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              playTick(settings.soundEnabled);
-              openMeal();
-            }}
-            className="tactile flex h-11 items-center justify-center gap-1 rounded-full bg-[#111318] px-4 text-[13px] font-bold text-white"
-          >
-            <Plus className="h-4 w-4 stroke-[2.5]" />
-            <span>记餐</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => openCoach('weekly')}
+              className="tactile flex h-11 flex-1 items-center justify-center gap-1 rounded-full text-[13px] font-semibold text-[#596273]"
+            >
+              <MessageSquareText className="h-4 w-4" />
+              <span>私教</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => openCoach('weekly')}
-            className="tactile flex h-11 flex-1 items-center justify-center gap-1 rounded-full text-[13px] font-semibold text-[#596273]"
-          >
-            <MessageSquareText className="h-4 w-4" />
-            <span>私教</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              playTick(settings.soundEnabled);
-              window.scrollTo({ top: 0, behavior: tab === 'trends' && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
-              setTab('trends');
-            }}
-            aria-current={tab === 'trends' ? 'page' : undefined}
-            className={`tactile relative flex h-11 flex-1 items-center justify-center gap-1 rounded-full text-[13px] font-semibold ${
-              tab === 'trends' ? 'bg-[#E7F8F1] text-[#047857]' : 'text-[#596273]'
-            }`}
-          >
-            <TrendingDown className={`h-4 w-4 ${tab === 'trends' ? 'text-[#10B981]' : ''}`} />
-            <span>趋势</span>
-            {needsBackup && (
-              <span className="absolute top-2.5 right-3.5 h-1.5 w-1.5 rounded-full bg-[#F59E0B]" />
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                playTick(settings.soundEnabled);
+                window.scrollTo({ top: 0, behavior: tab === 'trends' && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
+                setTab('trends');
+              }}
+              aria-current={tab === 'trends' ? 'page' : undefined}
+              className={`tactile relative flex h-11 flex-1 items-center justify-center gap-1 rounded-full text-[13px] font-semibold ${
+                tab === 'trends' ? 'bg-white/90 text-[#047857] shadow-sm' : 'text-[#596273]'
+              }`}
+            >
+              <TrendingDown className={`h-4 w-4 ${tab === 'trends' ? 'text-[#10B981]' : ''}`} />
+              <span>趋势</span>
+              {needsBackup && (
+                <span className="absolute top-2.5 right-3.5 h-1.5 w-1.5 rounded-full bg-[#F59E0B]" />
+              )}
+            </button>
+          </div>
+          <button type="button" aria-label="记餐" onClick={()=>{playTick(settings.soundEnabled);openMeal()}}
+            className="apple-btn-primary flex size-[52px] shrink-0 items-center justify-center rounded-full">
+            <Plus size={26} strokeWidth={2.4}/>
           </button>
         </div>
       </nav>

@@ -1,32 +1,38 @@
-# React + TypeScript + Vite
+# 轻律 · Fit
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+[打开在线版](https://jayjay9191.github.io/qinglv-fit/) · 面向 iPhone 的饮食、饮水与训练记录 PWA。可直接在浏览器使用，也可从 Safari 添加到主屏幕。
 
-Currently, two official plugins are available:
+## 从记录到复盘
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- **记餐**　支持食物搜索、常吃组合、简记与 AI 识餐。可以修正食材克数和营养估值。漏记、示例和份量待核对的记录会影响统计资格，缺失摄入不按零计算。
+- **动态计划**　比较周均重和中位数的变化，结合四周体重与中间 21 天饮食记录校准日消耗估计。复盘还会检查训练、恢复、近期计划变化和记录完整性。预算调整由用户确认。
+- **训练与饮水**　按居家、户外、健身房安排训练，跟练支持逐组记录、暂存和跨日补记。Canvas 水波用 requestAnimationFrame 绘制，目标 60 fps，实际帧率取决于设备。支持减少动态效果。
+- **适用范围**　引导计划面向 18–64 岁一般健康成年人，设有 BMI 和热量下限等限制，也可只记录。热量、体重趋势和日消耗都是估计值，不能替代医疗评估。
 
-## React Compiler
+## 数据与离线使用
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+记录保存在当前浏览器的 localStorage，不自动跨设备同步。清除网站数据或换机前，请导出 JSON 并确认文件已保存。备份含个人健康记录，请妥善保管。导出不包含模型密钥、接口地址和模型配置。
 
-## Expanding the Oxlint configuration
+基础记录与规则复盘可在本地运行。启用外部 AI 后，使用识餐或对话时，相关图片、文字或记录摘要会发送到所配置的服务。请自行配置密钥，不要提交到仓库。
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
+生产版通过 Service Worker 缓存访问过的资源。首次请联网打开，待缓存建立后再离线使用。页面优先联网，带哈希的构建资源优先读缓存，其他同源静态资源后台更新。外部 AI 请求需要联网。
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+## 开发与验证
+
+React 19、TypeScript、Vite、Tailwind CSS 4、Lucide。建议 Node.js 24 和 npm。
+
+```sh
+npm ci
+npm run dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+```sh
+npm run lint
+node --test tests/*.test.mjs
+npm run build
+npm run preview
+```
+
+测试覆盖饮食可信度、体重波动、跨月模拟、训练进阶、备份校验和连续撤销。用生产预览验证离线缓存。移动端重点检查 390 × 844 的菜单、记餐、饮水反馈及底部安全区。
+
+推送到 main 后，GitHub Actions 构建 dist 并发布至 GitHub Pages。

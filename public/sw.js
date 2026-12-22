@@ -1,4 +1,4 @@
-const CACHE_NAME = 'qinglv-fit-v3';
+const CACHE_NAME = 'qinglv-fit-v4';
 const CORE_ASSETS = ['./', './index.html', './manifest.json', './icon.svg', './coach-avatar.webp?v=2'];
 
 self.addEventListener('install', (event) => {
@@ -11,44 +11,36 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      Promise.all(keys.filter((k) => k.startsWith('qinglv-fit-') && k !== CACHE_NAME).map((k) => caches.delete(k)))
     )
   );
   self.clients.claim();
 });
 
 self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET') return;
   const req = event.request;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin || req.method !== 'GET') return;
   const isNav = req.mode === 'navigate' || (req.headers.get('accept') || '').includes('text/html');
-
-  // Network-first for HTML/navigation so new builds always load immediately when online
+  const hashed = /\/assets\/[^/]+-[\w-]{8,}\.[^/]+$/.test(url.pathname);
+  const cache = caches.open(CACHE_NAME);
+  const cached = cache.then(c => c.match(req));
+  const update = async () => {
+    const res = await fetch(req);
+    if (res.status === 200 && res.type === 'basic') {
+      const copy = res.clone();
+      await cache.then(c => c.put(req, copy)).catch(() => {});
+    }
+    return res;
+  };
   if (isNav) {
-    event.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res && res.status === 200) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
-          }
-          return res;
-        })
-        .catch(() => caches.match(req).then((c) => c || caches.match('./index.html')))
-    );
-    return;
+    event.respondWith(update().catch(async () =>
+      (await cached) || (await cache).match('./index.html')));
+  } else if (hashed) {
+    event.respondWith(cached.then(hit => hit || update()));
+  } else {
+    const fresh = update();
+    event.waitUntil(fresh.catch(() => {}));
+    event.respondWith(cached.then(hit => hit || fresh));
   }
-
-  // Cache-first for hashed static assets
-  event.respondWith(
-    caches.match(req).then((cached) => {
-      if (cached) return cached;
-      return fetch(req).then((res) => {
-        if (res && res.status === 200 && res.type === 'basic') {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
-        }
-        return res;
-      });
-    })
-  );
 });

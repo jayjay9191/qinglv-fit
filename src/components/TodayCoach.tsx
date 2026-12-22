@@ -46,7 +46,7 @@ export function TodayCoach({input,snapshot,act,review,feel,check}:Props){
         target="_blank" rel="noreferrer">{workout?'训练与恢复':'体重管理指导原则'}<ArrowUpRight size={11}/></a></div>
     </div>}
     <div className="mt-2.5 flex items-center gap-2">
-      <button className="tactile inline-flex min-h-10 items-center justify-center gap-2 rounded-full bg-emerald-700 px-4 text-xs font-semibold text-white" onClick={act}>{f.label}<ChevronRight size={14}/></button>
+      <button className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-full px-4 text-xs font-semibold ${f.action==='meal'?'apple-btn-tinted':'apple-btn-primary'}`} onClick={act}>{f.label}<ChevronRight size={14}/></button>
       <button className="tactile ml-auto inline-flex min-h-10 items-center gap-1.5 rounded-full bg-emerald-50 px-3.5 text-xs font-semibold text-emerald-800" onClick={review}>
         <SlidersHorizontal size={13}/>{f.action==='review'?'今日建议':'调整计划'}{input.review.patch&&f.action!=='review'&&<span className="size-1.5 rounded-full bg-emerald-600"/>}
       </button>

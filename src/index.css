@@ -15,8 +15,7 @@
 
   html,
   body {
-    background:
-      radial-gradient(circle at 50% -12%, rgba(16, 185, 129, 0.045) 0%, rgba(243, 244, 247, 0.96) 42%, #F3F4F7 100%);
+    font-variant-numeric: tabular-nums;
     background-color: #F3F4F7;
     color: var(--ink);
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Hiragino Sans GB", sans-serif;
@@ -353,3 +352,66 @@
   @keyframes undo-time {to {transform:scaleX(0)}}
 }
 .fit-sheet summary.list-none::-webkit-details-marker { display:none; }
+
+
+/* Daylight: material stays on controls above the content. */
+[data-light] {
+  --sky-light: 14 165 233;
+  background: radial-gradient(ellipse 420px 260px at 40% 0, rgb(var(--sky-light) / 8%), transparent);
+}
+[data-light="早安"] { --sky-light: 16 185 129; }
+[data-light="晚间"], [data-light="夜静"] { --sky-light: 245 158 11; }
+.energy-glow { filter: drop-shadow(0 2px 3px rgb(16 185 129 / 24%)); }
+
+.apple-glass-pill, .apple-glass-dock {
+  background: linear-gradient(145deg, #ffffffad, #ffffff57 55%, #ffffff85);
+  -webkit-backdrop-filter: blur(18px) saturate(210%) contrast(1.03);
+  backdrop-filter: blur(18px) saturate(210%) contrast(1.03);
+  border: 1px solid #ffffffd1;
+  box-shadow: inset 0 1.5px 1px #fffffff2, inset 0 -1px 2px #0f172a0d,
+    0 10px 28px -10px #0f172a29, 0 2px 6px #0f172a0f;
+}
+.apple-glass-dock, .fit-undo { background-color: #ffffff52; }
+.apple-btn-primary {
+  background: linear-gradient(#10b981, #059669);
+  text-shadow:0 1px 2px #005c4559;
+  color:white;
+  box-shadow: inset 0 1px 0 #ffffff59, 0 8px 20px -6px #0596697a;
+}
+.apple-btn-primary:disabled {
+  background:#e5e9ef;
+  color:#526074;
+  text-shadow:none;
+  box-shadow:none;
+  opacity:1;
+}
+.apple-btn-tinted { background:rgb(16 185 129 / 11%); color:#047857; }
+.water-glass {
+  background: rgb(255 255 255 / 60%);
+  border:1px solid #ffffffbf;
+  -webkit-backdrop-filter:blur(10px);
+  backdrop-filter:blur(10px);
+  box-shadow:0 2px 5px #0369a10d;
+}
+.water-first { background:#0ea5e924; border-color:#0ea5e940; }
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+  .apple-glass-dock,.apple-glass-pill,.water-glass { background:#fffffff5; }
+}
+button { scroll-margin-block: 12px 100px; min-height:44px; font-variant-numeric:tabular-nums; }
+button.rounded-full, button.h-10, header button, .fit-choice { min-height:40px; }
+@media (prefers-reduced-motion:no-preference) {
+  button:not(:disabled) {
+    transition: scale 280ms cubic-bezier(.34,1.56,.64,1), background-color 180ms, color 180ms, box-shadow 180ms;
+  }
+  button:enabled:active { scale:.95; }
+  button.tactile:active, button.hw-btn:active { transform:none; }
+  .water-pop { animation: water-receipt 1050ms ease-out forwards; }
+}
+@keyframes water-receipt {
+  from { opacity:0; transform: translateY(4px); }
+  15%,75% { opacity:1; transform: translateY(0); }
+  to { opacity:0; transform: translateY(-5px); }
+}
+@media (prefers-reduced-motion:reduce) {
+  button.tactile:active, button.hw-btn:active { transform:none; }
+}

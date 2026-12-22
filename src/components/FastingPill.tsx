@@ -148,7 +148,7 @@ export function FastingPill({
                         }}
                         className={`mono rounded-xl py-2.5 text-xs font-semibold transition-colors ${
                           active
-                            ? 'bg-[#111318] text-white'
+                            ? 'apple-btn-tinted'
                             : 'bg-[#F3F4F7] text-[#4B5563]'
                         }`}
                       >

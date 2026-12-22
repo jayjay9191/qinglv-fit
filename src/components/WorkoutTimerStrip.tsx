@@ -65,7 +65,7 @@ export function WorkoutTimerStrip({ soundEnabled }: WorkoutTimerStripProps) {
             type="button"
             onClick={() => switchMode('rest')}
             className={`rounded-md px-2 py-1 font-semibold ${
-              mode === 'rest' ? 'bg-[#111318] text-white' : 'text-[#6B7280]'
+              mode === 'rest' ? 'apple-btn-tinted' : 'text-[#6B7280]'
             }`}
           >
             组间
@@ -74,7 +74,7 @@ export function WorkoutTimerStrip({ soundEnabled }: WorkoutTimerStripProps) {
             type="button"
             onClick={() => switchMode('hiit')}
             className={`rounded-md px-2 py-1 font-semibold ${
-              mode === 'hiit' ? 'bg-[#111318] text-white' : 'text-[#6B7280]'
+              mode === 'hiit' ? 'apple-btn-tinted' : 'text-[#6B7280]'
             }`}
           >
             HIIT

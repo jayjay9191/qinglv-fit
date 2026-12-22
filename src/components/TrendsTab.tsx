@@ -178,7 +178,7 @@ export function TrendsTab({ liveDate, selectedDate, onDay, onProfile,
               setDraftWeight(savedWeight?.kg ?? weights.filter(w=>w.date<selectedDate).at(-1)?.kg ?? settings.startWeight);
               setWeightDate(selectedDate);
             }}
-            className="tactile flex items-center gap-1.5 rounded-full bg-[#111318] px-3.5 py-2 text-xs font-semibold text-white"
+            className="tactile flex items-center gap-1.5 rounded-full apple-btn-primary px-3.5 py-2 text-xs font-semibold text-white"
           >
             <Scale className="h-3.5 w-3.5" />
             <span>{selectedDate===liveDate?'记体重':selectedDate.slice(5)+' 体重'}</span>
@@ -594,7 +594,7 @@ export function TrendsTab({ liveDate, selectedDate, onDay, onProfile,
               type="button"
               disabled={!preview?.valid}
               onClick={handleImport}
-              className="tactile mt-3 h-11 w-full rounded-2xl bg-[#111318] text-sm font-semibold text-white disabled:opacity-40"
+              className="tactile mt-3 h-11 w-full rounded-2xl apple-btn-primary text-sm font-semibold text-white disabled:opacity-40"
             >
               确认恢复
             </button>
@@ -603,7 +603,7 @@ export function TrendsTab({ liveDate, selectedDate, onDay, onProfile,
       )}
 
       {toast && (
-        <div className="animate-pop fixed top-14 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[#111318] px-4 py-2 text-xs font-medium text-white shadow-xl">
+        <div className="animate-pop fixed top-14 left-1/2 z-50 -translate-x-1/2 rounded-full apple-btn-primary px-4 py-2 text-xs font-medium text-white shadow-xl">
           {toast}
         </div>
       )}

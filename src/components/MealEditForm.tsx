@@ -61,6 +61,6 @@ export function MealEditForm({ meal, save }: {
         delta ? '当天摄入变化约 ' + (delta>0?'+':'−') + Math.abs(delta) + ' kcal' :
         base ? '调整份量会按原记录换算热量和蛋白质' : '填写这份餐食的总量')}</span>
     </div>
-    <button disabled={!!error} className="tactile col-span-2 h-12 rounded-2xl bg-[#047857] text-sm font-semibold text-white disabled:opacity-40">保存修改</button>
+    <button disabled={!!error} className="tactile col-span-2 h-12 rounded-2xl apple-btn-primary text-sm font-semibold">保存修改</button>
   </form>;
 }

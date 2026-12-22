@@ -341,7 +341,7 @@ export function WorkoutCard({ date, plan, trainingOptions, sore, poorSleep, reco
             onComplete={commitWorkout}
             soundEnabled={soundEnabled}
             fillColor="rgba(255,255,255,0.28)"
-            className="h-11 shrink-0 whitespace-nowrap rounded-full bg-[#047E60] px-4 text-xs font-semibold text-white"
+            className="h-11 shrink-0 whitespace-nowrap rounded-full apple-btn-primary px-4 text-xs font-semibold"
           >
             <span>长按打卡 · -{estKcal} kcal</span>
           </HoldActionButton>}
@@ -412,7 +412,7 @@ export function WorkoutCard({ date, plan, trainingOptions, sore, poorSleep, reco
                     onSetSteps(active ? 0 : s);
                   }}
                   className={`tactile mono rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-                    active ? 'bg-[#111318] text-white' : 'bg-[#F3F4F7] text-[#6B7280]'
+                    active ? 'apple-btn-tinted' : 'bg-[#F3F4F7] text-[#6B7280]'
                   }`}
                 >
                   {s / 1000}k
@@ -617,7 +617,7 @@ export function WorkoutCard({ date, plan, trainingOptions, sore, poorSleep, reco
                         }}
                         className={`rounded-xl py-2 text-center transition-colors ${
                           active
-                            ? 'bg-[#111318] text-white'
+                            ? 'apple-btn-tinted'
                             : 'bg-[#F3F4F7] text-[#4B5563]'
                         }`}
                       >
@@ -660,7 +660,7 @@ export function WorkoutCard({ date, plan, trainingOptions, sore, poorSleep, reco
                     triggerHaptic([12, 25, 12]);
                     closeDrawer();
                   }}
-                  disabled={invalid} className="tactile flex items-center gap-1.5 rounded-full bg-[#047857] disabled:opacity-40 px-5 py-2.5 text-sm font-semibold text-white shadow-sm"
+                  disabled={invalid} className="tactile flex items-center gap-1.5 rounded-full apple-btn-primary px-5 py-2.5 text-sm font-semibold"
                 >
                   <Check className="h-4 w-4" />
                   <span>{editing ? '保存训练' : '记录训练'}</span>

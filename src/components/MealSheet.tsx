@@ -271,7 +271,7 @@ export function MealSheet({date,isToday,brief,saveBrief,needProtein,
                             setGrams(targetG);
                           }}
                           className={`rounded-xl py-2 text-center transition-colors ${
-                            active ? 'bg-[#111318] text-white' : 'bg-[#F3F4F7] text-[#4B5563]'
+                            active ? 'apple-btn-tinted' : 'bg-[#F3F4F7] text-[#4B5563]'
                           }`}
                         >
                           <div className="text-[11px] font-semibold">{opt.label}</div>
@@ -327,7 +327,7 @@ export function MealSheet({date,isToday,brief,saveBrief,needProtein,
                             setCat(c.key);
                           }}
                           className={`rounded-full px-3 py-1 text-xs font-medium ${
-                            cat === c.key ? 'bg-[#111318] text-white' : 'bg-[#F3F4F7] text-[#6B7280]'
+                            cat === c.key ? 'apple-btn-tinted' : 'bg-[#F3F4F7] text-[#6B7280]'
                           }`}
                         >
                           {c.label}
@@ -399,7 +399,7 @@ export function MealSheet({date,isToday,brief,saveBrief,needProtein,
                           type="button"
                           disabled={typeof nutrition==='string'}
                           onClick={submitCustom}
-                          className="tactile min-h-10 rounded-full bg-emerald-700 px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
+                          className="tactile min-h-10 rounded-full apple-btn-primary px-4 py-1.5 text-xs font-semibold"
                         >
                           入账
                         </button>
@@ -497,7 +497,7 @@ export function MealSheet({date,isToday,brief,saveBrief,needProtein,
                           setGrams(g);
                         }}
                         className={`mono rounded-xl py-2 text-xs font-semibold ${
-                          grams === g ? 'bg-[#111318] text-white' : 'bg-[#F3F4F7] text-[#4B5563]'
+                          grams === g ? 'apple-btn-tinted' : 'bg-[#F3F4F7] text-[#4B5563]'
                         }`}
                       >
                         {g}g

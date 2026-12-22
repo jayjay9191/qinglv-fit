@@ -496,7 +496,7 @@ export function CoachSheet({
                 <div className="space-y-2 rounded-2xl bg-[#ECFDF5] p-3">
                   {review.changes.map(change => <p key={change} className="break-words text-xs font-semibold leading-relaxed text-[#065F46]">{change}</p>)}
                   <PlanReceipt input={coachInput}/>
-                  <button type="button" className="tactile h-11 w-full rounded-xl bg-[#047857] text-sm font-semibold text-white"
+                  <button type="button" className="tactile h-11 w-full rounded-xl apple-btn-primary text-sm font-semibold"
                     onClick={() => {
                       onApplyPlanPatch(review.patch!, true);
                       playSuccess(settings.soundEnabled);
@@ -565,7 +565,7 @@ export function CoachSheet({
                     <div
                       className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
                         m.role === 'user'
-                          ? 'bg-[#111318] text-white'
+                          ? 'apple-btn-tinted'
                           : 'border border-black/[0.07] bg-[#F5F6F9] text-[#111318]'
                       }`}
                     >
@@ -630,7 +630,7 @@ export function CoachSheet({
                   disabled={loading || !draft.trim()}
                   onClick={() => sendQuestion(draft)}
                   aria-label="发送"
-                  className="tactile flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#111318] text-white disabled:opacity-40"
+                  className="tactile flex h-9 w-9 shrink-0 items-center justify-center rounded-xl apple-btn-primary text-white disabled:opacity-40"
                 >
                   <Send className="h-3.5 w-3.5" />
                 </button>
@@ -640,7 +640,7 @@ export function CoachSheet({
         </div>
 
         {toast && (
-          <div className="animate-pop fixed top-14 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[#111318] px-4 py-2 text-xs font-semibold text-white shadow-xl">
+          <div className="animate-pop fixed top-14 left-1/2 z-50 -translate-x-1/2 rounded-full apple-btn-primary px-4 py-2 text-xs font-semibold text-white shadow-xl">
             {toast}
           </div>
         )}

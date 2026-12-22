@@ -302,7 +302,7 @@ export function PhotoMealPanel({
                 type="button"
                 disabled={!textDraft.trim()}
                 onClick={handleTextParse}
-                className="tactile shrink-0 rounded-xl bg-[#10B981] px-3 text-xs font-semibold text-white disabled:opacity-40"
+                className="tactile shrink-0 rounded-xl apple-btn-primary px-3 text-xs font-semibold"
               >
                 AI 拆解
               </button>
@@ -474,7 +474,7 @@ export function PhotoMealPanel({
                           onClick={() => changeGrams(it.id, targetG)}
                           className={`tactile mono rounded-full px-2.5 py-1.5 text-[11px] font-semibold ${
                             active
-                              ? 'bg-[#111318] text-white'
+                              ? 'apple-btn-tinted'
                               : 'bg-white text-[#6B7280] ring-1 ring-black/[0.07]'
                           }`}
                         >
@@ -523,7 +523,7 @@ export function PhotoMealPanel({
               type="button"
               disabled={totals.kcal <= 0 || items.some(it => it.included && !it.grams)}
               onClick={handleCommit}
-              className="tactile flex items-center gap-1 rounded-full shrink-0 bg-[#047E60] px-3 py-3 text-xs font-semibold text-white shadow-sm disabled:opacity-40"
+              className="tactile flex items-center gap-1 rounded-full shrink-0 apple-btn-primary px-3 py-3 text-xs font-semibold"
             >
               <Check className="h-4 w-4" />
               <span>{editing ? '保存修改' : '记入今日'}</span>
