@@ -1,9 +1,4 @@
-// Evidence-based physiological & exercise science formulas:
-// - BMR: Mifflin-St Jeor (1990), most validated clinical equation
-// - Exercise Burn: ACSM Compendium of Physical Activities (MET × weight_kg × hours × 1.05)
-// - Protein: ISSN Position Stand for fat loss & lean mass retention (1.4–1.8 g/kg)
-// - Hydration: 33 ml/kg baseline + sweat compensation
-
+// Resting energy and activity estimates. Product assumptions are shown in ScienceModal.
 export type Sex = 'male' | 'female';
 export type IntensityLevel = 'light' | 'moderate' | 'vigorous';
 
@@ -12,6 +7,8 @@ export interface BodyMetrics {
   weightKg: number;
   age: number;
   sex: Sex;
+  pace?: 'maintain' | 'gentle' | 'steady';
+  targetWeight?: number;
   activityFactor: number; // 1.2 sedentary, 1.375 light, 1.55 moderate, 1.725 active
 }
 
@@ -21,7 +18,7 @@ export interface ScienceProfile {
   bmr: number;
   tdee: number;
   safeKcalMin: number;
-  recommendedKcal: number; // ~550–750 deficit, clamped above safe floor
+  recommendedKcal: number;
   proteinMin: number;
   proteinTarget: number;
   waterBaseline: number;
@@ -29,28 +26,26 @@ export interface ScienceProfile {
 
 export function calcScienceProfile(m: BodyMetrics): ScienceProfile {
   const hM = Math.max(1.2, m.heightCm / 100);
-  const bmi = Math.round((m.weightKg / (hM * hM)) * 10) / 10;
+  const rawBmi = m.weightKg / (hM * hM);
+  const bmi = Math.round(rawBmi * 10) / 10;
   // China WS/T 428-2013 adult BMI standard
   const bmiStatus =
-    bmi < 18.5 ? '偏轻' : bmi < 24 ? '标准' : bmi < 28 ? '超重' : '肥胖（减脂期）';
+    rawBmi < 18.5 ? '偏轻' : rawBmi < 24 ? '标准' : rawBmi < 28 ? '超重' : '肥胖范围';
 
   const bmrRaw =
     10 * m.weightKg + 6.25 * m.heightCm - 5 * m.age + (m.sex === 'male' ? 5 : -161);
   const bmr = Math.round(bmrRaw);
   const tdee = Math.round(bmr * m.activityFactor);
 
-  // Clinical floor: avoid severe metabolic adaptation (< 80% BMR or < 1400 for adult male)
-  const safeKcalMin = Math.max(m.sex === 'male' ? 1450 : 1200, Math.round(bmr * 0.8));
-  // Sustainable 600–750 kcal deficit (0.55–0.75 kg/week fat loss)
-  const recommendedKcal = Math.max(safeKcalMin, Math.round((tdee - 650) / 50) * 50);
-
-  // ISSN fat-loss lean mass retention: 1.4–1.6 g/kg based on target/lean-adjusted weight
-  const refWeight = Math.min(m.weightKg, Math.round(24 * hM * hM)); // avoid over-inflating at high BMI
-  const proteinMin = Math.round(refWeight * 1.4);
-  const proteinTarget = Math.round((refWeight * 1.6) / 5) * 5;
-
-  // Baseline hydration: ~32 ml/kg clamped to sensible 2000–3200 ml range
-  const waterBaseline = Math.min(3200, Math.max(2000, Math.round((m.weightKg * 30) / 100) * 100));
+  // Product limits for adult estimates, not clinical cut-offs.
+  const safeKcalMin = Math.max(m.sex === 'male' ? 1600 : 1400, Math.ceil(bmr * 0.85 / 50) * 50);
+  const maintain = m.pace === 'maintain' || rawBmi < 24 || m.weightKg <= (m.targetWeight ?? 0);
+  const deficit = maintain ? 0 : Math.min(m.pace === 'steady' ? 500 : 300, tdee * 0.2);
+  const recommendedKcal = Math.max(safeKcalMin, Math.ceil((tdee - deficit) / 50) * 50);
+  const refWeight = Math.min(m.weightKg, 24 * hM * hM);
+  const proteinMin = Math.round(refWeight * 0.8);
+  const proteinTarget = Math.round(refWeight * 1.4 / 5) * 5;
+  const waterBaseline = m.sex === 'male' ? 1700 : 1500;
 
   return {
     bmi,
@@ -67,11 +62,11 @@ export function calcScienceProfile(m: BodyMetrics): ScienceProfile {
 
 export const INTENSITY_META: Record<
   IntensityLevel,
-  { label: string; short: string; mult: number; hrZone: string }
+  { label: string; short: string; mult: number; effortHint: string }
 > = {
-  light: { label: '轻度恢复', short: '轻度', mult: 0.78, hrZone: 'Zone 1–2' },
-  moderate: { label: '中等燃脂', short: '中等', mult: 1.0, hrZone: 'Zone 2–3' },
-  vigorous: { label: '高强冲刺', short: '高强', mult: 1.28, hrZone: 'Zone 4' },
+  light: { label: '轻松活动', short: '轻度', mult: 0.78, effortHint: '呼吸平稳' },
+  moderate: { label: '中等强度', short: '中等', mult: 1.0, effortHint: '能说话难唱歌' },
+  vigorous: { label: '较高强度', short: '高强', mult: 1.28, effortHint: '只能说几字' },
 };
 
 /**
@@ -84,7 +79,7 @@ export function calcWorkoutKcal(baseMet: number, intensity: IntensityLevel, weig
 } {
   const effectiveMet = Math.round(baseMet * INTENSITY_META[intensity].mult * 10) / 10;
   const kcal = Math.round(effectiveMet * weightKg * (minutes / 60) * 1.05);
-  return { effectiveMet, kcal: Math.max(15, kcal) };
+  return { effectiveMet, kcal: Math.max(0, kcal) };
 }
 
 /**
@@ -100,30 +95,14 @@ export interface TrendWeightPoint {
   trendKg: number;
 }
 
-export interface AdaptiveTdeeResult {
+export interface WeightTrendResult {
   points: TrendWeightPoint[];
   latestTrendKg: number;
-  waterNoiseKg: number; // scale - trend (positive = water retention)
+  waterNoiseKg: number; // deviation from trend, cause unknown
   weeklyRateKg: number | null; // negative = losing weight
-  estimatedTdee: number;
-  confidence: 'calibrating' | 'live';
-  suggestedKcalDelta: number; // e.g. -100, 0, +100
-  note: string;
 }
 
-/**
- * MacroFactor-inspired EWMA Trend Weight + Adaptive TDEE estimation:
- * - Exponential Moving Average (alpha = 0.25) filters out daily sodium/water fluctuations.
- * - Uses 7700 kcal per kg body-mass energy equivalence over the observed span to back-calculate
- *   real-world TDEE when enough intake + weight logs exist.
- */
-export function calcAdaptiveExpenditure(
-  weights: Array<{ date: string; kg: number }>,
-  days: Record<string, { meals: Array<{ kcal: number; isCheat?: boolean }> }>,
-  theoreticalTdee: number,
-  currentTargetKcal: number,
-  safeKcalMin: number
-): AdaptiveTdeeResult {
+export function weightTrend(weights: Array<{date:string;kg:number}>): WeightTrendResult {
   const sorted = [...weights].sort((a, b) => a.date.localeCompare(b.date));
   const alpha = 0.28;
   const points: TrendWeightPoint[] = [];
@@ -146,10 +125,6 @@ export function calcAdaptiveExpenditure(
       latestTrendKg,
       waterNoiseKg,
       weeklyRateKg: null,
-      estimatedTdee: theoreticalTdee,
-      confidence: 'calibrating',
-      suggestedKcalDelta: 0,
-      note: '再记 1–2 次体重即可开启实测 TDEE 自适应校准。',
     };
   }
 
@@ -167,49 +142,33 @@ export function calcAdaptiveExpenditure(
   const deltaKg = last.trendKg - first.trendKg;
   const weeklyRateKg = Math.round(((deltaKg / spanDays) * 7) * 100) / 100;
 
-  // Gather logged daily kcal in that span
-  const loggedKcals = Object.entries(days)
-    .filter(([d]) => d >= first.date && d <= last.date)
-    .map(([, rec]) => rec.meals.reduce((s, m) => s + (m.isCheat ? 0 : m.kcal), 0))
-    .filter((k) => k > 400);
+  return {points,latestTrendKg,waterNoiseKg,weeklyRateKg};
+}
 
-  if (spanDays >= 5 && loggedKcals.length >= 3) {
-    const avgIn = loggedKcals.reduce((a, b) => a + b, 0) / loggedKcals.length;
-    // Real expenditure = avg intake - (deltaKg * 7700 / spanDays)
-    const rawTdee = avgIn - (deltaKg * 7700) / spanDays;
-    // Blend 60% observed + 40% theoretical for stability
-    const blended = Math.round((rawTdee * 0.6 + theoreticalTdee * 0.4) / 10) * 10;
-    const clampedTdee = Math.max(safeKcalMin + 250, Math.min(theoreticalTdee + 650, blended));
+// Approximate energy balance over the interval between two weekly means.
+// This is a bounded product estimate, not a metabolic measurement.
+export function calibrateEnergy(theory:number,floor:number,averages:(number|null)[],intake:(number|null)[]){
+  const days=intake.filter(k=>k!==null && k>=floor && Number.isFinite(k)) as number[];
+  const base={estimated:theory,live:false,days:days.length};
+  if(averages.length!==4 || averages.some(x=>x===null) || days.length<18)
+    return {...base,reason:'需四周各称重至少 3 天，中间 21 天至少 18 天有三餐或已确认的多餐记录，且达到参考下限。'};
+  const weeks=averages as number[];
+  if(weeks.some((w,i)=>i>0 && Math.round(Math.abs(w-weeks[i-1])*100)>90))
+    return {...base,reason:'周均体重波动较大，等趋势稳定再校准。'};
+  const avg=days.reduce((a,b)=>a+b,0)/days.length;
+  const raw=avg-(weeks[3]-weeks[0])*7700/21;
+  if(!Number.isFinite(raw) || Math.abs(raw-theory)>600 || raw<floor)
+    return {...base,reason:'记录与公式差异较大，先核对漏餐、份量和称重条件。'};
+  const estimated=Math.max(floor,Math.round((theory+Math.max(-150,Math.min(150,(raw-theory)*0.3)))/10)*10);
+  return {...base,live:true,estimated,reason:'近四周均重与中间 21 天饮食记录粗估，须确认后才用于预算建议。'};
+}
 
-    let suggestedKcalDelta = 0;
-    let note = `实测消耗约 ${clampedTdee} kcal，与理论接近，当前预算精准。`;
-    if (weeklyRateKg < -1.15) {
-      suggestedKcalDelta = 100;
-      note = `趋势掉速 ${Math.abs(weeklyRateKg)}kg/周 偏快，建议 +100 kcal 蛋白防掉肌。`;
-    } else if (weeklyRateKg > -0.35 && currentTargetKcal - 100 >= safeKcalMin) {
-      suggestedKcalDelta = -100;
-      note = `趋势掉速偏缓（${weeklyRateKg}kg/周），建议微调 -100 kcal 或增加步数。`;
-    }
-    return {
-      points,
-      latestTrendKg,
-      waterNoiseKg,
-      weeklyRateKg,
-      estimatedTdee: clampedTdee,
-      confidence: 'live',
-      suggestedKcalDelta,
-      note,
-    };
-  }
-
+export function goalBounds(s:ScienceProfile){
   return {
-    points,
-    latestTrendKg,
-    waterNoiseKg,
-    weeklyRateKg,
-    estimatedTdee: theoreticalTdee,
-    confidence: 'calibrating',
-    suggestedKcalDelta: 0,
-    note: `趋势周变化 ${weeklyRateKg > 0 ? '+' : ''}${weeklyRateKg}kg/周 · 累计 3 天以上饮食记录将解锁实测 TDEE 校准。`,
+    kcalTarget:[Math.max(s.safeKcalMin,s.recommendedKcal),Math.max(s.recommendedKcal,s.tdee+500)],
+    proteinTarget:[Math.max(30,s.proteinMin),Math.round(s.proteinTarget*1.45)],
+    waterTarget:[1200,3500],
+    stepsTarget:[500,50000],
+    weeklyWorkoutTarget:[1,7],
   };
 }

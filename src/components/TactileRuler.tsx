@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { playTick, triggerHaptic } from '../utils/sound';
 
 interface TactileRulerProps {
@@ -27,11 +27,8 @@ export function TactileRuler({
   const dragRef = useRef<{ startX: number; startVal: number; lastTickVal: number } | null>(null);
 
   const decimals = step < 1 ? (step < 0.1 ? 2 : 1) : 0;
+  const displayDecimals = unit==='kg' ? 2 : decimals;
   const pxPerStep = 14;
-
-  useEffect(() => {
-    if (!editing) setDraft(decimals > 0 ? value.toFixed(decimals) : String(value));
-  }, [value, editing, decimals]);
 
   const clampSnap = (v: number) => {
     const snapped = Math.round(v / step) * step;
@@ -48,7 +45,9 @@ export function TactileRuler({
     if (!dragRef.current) return;
     const dx = dragRef.current.startX - e.clientX;
     const deltaSteps = dx / pxPerStep;
-    const next = clampSnap(dragRef.current.startVal + deltaSteps * step);
+    const next = unit === 'g'
+      ? Math.min(max, Math.max(min, dragRef.current.startVal + Math.round(deltaSteps) * step))
+      : clampSnap(dragRef.current.startVal + deltaSteps * step);
     if (next !== dragRef.current.lastTickVal) {
       dragRef.current.lastTickVal = next;
       playTick(soundEnabled);
@@ -61,11 +60,12 @@ export function TactileRuler({
     dragRef.current = null;
   };
 
-  const centerIdx = Math.round((value - min) / step);
-  const totalSteps = Math.round((max - min) / step);
+  const origin = unit === 'g' ? 0 : min;
+  const centerIdx = Math.round((value - origin) / step);
+  const totalSteps = Math.floor((max - origin) / step);
   const visibleTicks: number[] = [];
   for (let i = centerIdx - 14; i <= centerIdx + 14; i++) {
-    if (i >= 0 && i <= totalSteps) visibleTicks.push(i);
+    if (i >= Math.ceil((min - origin) / step) && i <= totalSteps) visibleTicks.push(i);
   }
 
   return (
@@ -75,28 +75,38 @@ export function TactileRuler({
           <input
             type="number"
             inputMode="decimal"
-            step={step}
+            step={unit==='kg'?0.01:step}
             autoFocus
+            aria-label={"直接输入数值，单位"+unit}
+            onFocus={e=>e.currentTarget.select()}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onBlur={() => {
               const num = parseFloat(draft);
-              if (!Number.isNaN(num)) onChange(clampSnap(num));
+              if (Number.isFinite(num)) {
+                // Drag in increments, but respect an exact typed weight.
+                const typed = Number(num.toFixed(displayDecimals));
+                onChange(unit === 'g' || unit === 'kg' ? Math.max(min, Math.min(max, typed)) : clampSnap(num));
+              }
               setEditing(false);
             }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur();
+              if (e.key === 'Enter') e.currentTarget.blur();
+              if (e.key === 'Escape') { e.preventDefault(); setEditing(false); }
             }}
             className="mono w-28 rounded-xl bg-[#F3F4F7] px-2 py-0.5 text-center text-3xl font-semibold text-[#111318] outline-none ring-2 ring-[#10B981]/50"
           />
         ) : (
           <button
             type="button"
-            onClick={() => setEditing(true)}
+            onClick={() => {
+              setDraft(value.toFixed(displayDecimals));
+              setEditing(true);
+            }}
             className="mono text-3xl font-semibold tracking-tight text-[#111318] hover:text-[#10B981]"
             title="点击直接输入"
           >
-            {decimals > 0 ? value.toFixed(decimals) : value}
+            {decimals > 0 ? value.toFixed(displayDecimals) : value}
           </button>
         )}
         <span className="mono text-xs font-medium text-[#6B7280]">{unit}</span>
@@ -116,9 +126,9 @@ export function TactileRuler({
 
         <div className="relative h-full w-full">
           {visibleTicks.map((idx) => {
-            const offsetPx = (idx - (value - min) / step) * pxPerStep;
+            const offsetPx = (idx - (value - origin) / step) * pxPerStep;
             const isMajor = idx % majorEvery === 0;
-            const tickVal = Number((min + idx * step).toFixed(decimals));
+            const tickVal = Number((origin + idx * step).toFixed(decimals));
             return (
               <div
                 key={idx}

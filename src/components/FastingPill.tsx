@@ -29,7 +29,7 @@ function getFastingState(eatStartHour: number, eatEndHour: number, now: Date) {
   const pct = Math.min(1, elapsed / Math.max(60, fastTotal));
   const h = Math.floor(elapsed / 60);
   const m = elapsed % 60;
-  return { isEating: false, label: `停口 ${h}h${m > 0 ? `${m}m` : ''}`, pct };
+  return { isEating: false, label: `窗口外 ${h}h${m > 0 ? `${m}m` : ''}`, pct };
 }
 
 export function FastingPill({
@@ -84,7 +84,7 @@ export function FastingPill({
           ) : (
             <Moon className="h-3 w-3 text-[#0284C7]" />
           ))}
-        <span className="mono">{enabled ? info.label : '16:8 关'}</span>
+        <span className="mono">{enabled ? info.label : '进食提醒 · 关'}</span>
       </button>
 
       {open && (
@@ -98,7 +98,7 @@ export function FastingPill({
           >
             <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-black/10" />
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-semibold text-[#111318]">16+8 进食窗口</h3>
+              <h3 className="text-base font-semibold text-[#111318]">进食时段提醒</h3>
               <button
                 type="button"
                 onClick={() => setOpen(false)}

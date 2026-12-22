@@ -14,9 +14,12 @@ export interface MealPart {
   carbPer100g: number;
   fatPer100g: number;
   corrected?: boolean;
+  uncertain?: boolean;
 }
 
+export type Fullness='还饿'|'刚好'|'有点撑';
 export interface MealEntry {
+  fullness?:Fullness;
   demo?: boolean;
   parts?: MealPart[];
   id: string;
@@ -37,7 +40,29 @@ export interface WaterEntry {
   time: string;
 }
 
+export interface Lift {
+  reserve?: '0–1'|'2+'|'变形';
+  name: string;
+  kg: number;
+  reps: number;
+  sets: number;
+}
+
+export interface StrengthDraft {
+  recap?: { minutes: string; effort?: WorkoutEntry['effort'] };
+  extras?: string[];
+  started: number;
+  restUntil: number;
+  mode: 'home'|'gym';
+  names: string[];
+  rounds: number;
+  goalMinutes: number;
+  completed: Lift[];
+}
+
 export interface WorkoutEntry {
+  effort?: '轻松'|'适中'|'吃力';
+  lifts?: Lift[];
   id: string;
   modes: WorkoutMode[];
   tags: string[];
@@ -48,7 +73,22 @@ export interface WorkoutEntry {
   time: string;
 }
 
-export interface DayRecord {
+export type Feeling = '轻松' | '一般' | '疲劳' | '很饿';
+
+export type BriefMeal={label:'正常吃了'|'外食聚餐'|'吃了夜宵'|'记不清了';kcal?:number};
+export interface CheckIn {
+  brief?:BriefMeal;
+  restToday?: boolean;
+  dietLog?: '完整'|'漏记';
+  waist?: number;
+  poorSleep?: boolean;
+  sore?: '上肢'|'下肢'|'腰腹'|'全身';
+}
+export interface DayRecord extends CheckIn {
+  strengthDraft?: StrengthDraft;
+  feeling?: Feeling;
+  hungerHour?: number;
+  journal?: string;
   date: string;
   meals: MealEntry[];
   waterLogs: WaterEntry[];
@@ -73,7 +113,22 @@ export interface QuickMealPreset {
   emoji: string;
 }
 
+export type Scene = 'home' | 'campus' | 'gym' | 'travel' | 'busy';
 export interface AppSettings {
+  dumbbell?: boolean;
+  excludedMoves?: string[];
+  ignoreHistory?: boolean;
+  mealSource?: 'family' | 'canteen' | 'delivery';
+  wakeHour?: number;
+  sessionLimit?: number;
+  profileMode?: 'guided' | 'journal';
+  scene?: Scene;
+  pace?: 'maintain' | 'gentle' | 'steady';
+  experience?: 'new' | 'regular';
+  foodBudget?: 'simple' | 'varied';
+  lowImpact?: boolean;
+  avoidFoods?: string;
+  workoutTime?: string;
   heightCm: number;
   age: number;
   sex: Sex;
@@ -101,6 +156,8 @@ export interface AppSettings {
 }
 
 export interface DayScheduleItem {
+  moves?:string[];
+  note?:string;
   day: string; // 周一..周日
   modes: WorkoutMode[]; // empty means rest/refeed
   title: string;
@@ -109,6 +166,7 @@ export interface DayScheduleItem {
 }
 
 export interface MealPlanItem {
+  parts?: MealPart[];
   slot: string; // 早 / 午 / 晚
   suggestion: string;
   kcal: number;
@@ -116,10 +174,14 @@ export interface MealPlanItem {
 }
 
 export interface ActivePlan {
+  startedOn?: string;
+  history?: {date:string; reason:string; kcal:number}[];
   reviewedOn?: string;
+  maintenanceSince?: string;
   previousReview?: {
     plan: Omit<ActivePlan, 'previousReview'>;
     kcal?: number;
+    pace?: AppSettings['pace'];
   };
   title: string;
   citation: string;
@@ -130,6 +192,9 @@ export interface ActivePlan {
 }
 
 export interface PlanPatch {
+  maintenance?: boolean;
+  reason?: string;
+  scene?: Scene;
   title?: string;
   citation?: string;
   kcalTarget?: number;

@@ -72,3 +72,23 @@ test('no reduction for plateau or missing workouts', () => {
   assert.equal(review(state).patch?.kcalTarget, undefined);
   assert.equal(review(state).patch?.weekSchedule, undefined);
 });
+
+test('review evidence matches eligibility across the month boundary', () => {
+  const state = fixture();
+  state.days['2026-03-09'].cheatUsed = true;
+  state.days['2026-03-08'].meals[0].time = '';
+  state.days['2026-03-07'].meals[1].demo = true;
+  delete state.days['2026-03-06'];
+  const result = review(state);
+  assert.deepEqual(result.ranges, ['02/24','03/03']);
+  assert.deepEqual(result.evidence[0].values.slice(-4), ['—','单次','单次','弹性']);
+  assert.equal(result.evidence[1].values.at(-1),'80');
+  assert.equal(result.evidence[2].values.at(-1),'20');
+  assert.equal(result.patch?.kcalTarget,undefined);
+});
+
+test('out of scope profiles do not receive automatic proposals', ()=>{
+  const state=fixture();
+  state.settings.age=65;
+  assert.equal(review(state).patch,undefined);
+});

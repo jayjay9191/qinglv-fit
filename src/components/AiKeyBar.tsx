@@ -56,10 +56,10 @@ export function AiKeyBar({ settings, soundEnabled, onUpdateSettings }: AiKeyBarP
           <span>
             {hasKey
               ? '已填写 Key · 识餐与私教共用'
-              : '填一次阿里云百炼 Key（拍照 + 私教通用）'}
+              : 'AI 设置 · 识餐和私教共用一个 Key'}
           </span>
         </span>
-        <span className="text-[11px] text-[#6B7280]">{open ? '收起' : hasKey ? '修改' : '填写'}</span>
+        <span className="text-[11px] text-[#6B7280]">{open ? '收起' : hasKey ? '修改' : '去填写'}</span>
       </button>
 
       {open && (

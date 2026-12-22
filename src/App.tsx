@@ -1,7 +1,14 @@
+import { BottomSheet } from './components/BottomSheet';
+import { MealEditForm } from './components/MealEditForm';
+import { newestMeals } from './utils/diary';
+import { Journal, ProfileSetup } from './components/ProfileSetup';
+import { scenes } from './utils/plans';
+import type { Scene, DayScheduleItem } from './types';
 import { useMemo, useRef, useState } from 'react';
 import {
   Activity,
-  CalendarDays,
+  ChevronDown,
+  Utensils,
   ChevronLeft,
   ChevronRight,
   Info,
@@ -15,20 +22,21 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { CheatMealStrip } from './components/CheatMealStrip';
-import { CoachAvatar } from './components/CoachAvatar';
+import { TodayCoach } from './components/TodayCoach';
 import { CoachSheet, type CoachTab } from './components/CoachSheet';
-import { FastingPill } from './components/FastingPill';
+import { PhotoMealPanel } from './components/PhotoMealPanel';
+import type { MealEntry } from './types';
 import { MealSheet } from './components/MealSheet';
 import { RollingNumber } from './components/RollingNumber';
 import { ScienceModal } from './components/ScienceModal';
 import { TrendsTab } from './components/TrendsTab';
 import { WaterWaveCard } from './components/WaterWaveCard';
 import { WorkoutCard } from './components/WorkoutCard';
-import { getTimeAtmosphere, translateRemainingKcal } from './data/presets';
+import { getTimeAtmosphere } from './data/presets';
 import { getLocalDateStr, useFitStore } from './store/useFitStore';
 import { evaluateStrictCoach, getTodaySchedule } from './utils/coach';
 import { reviewPlan } from './utils/adaptiveCoach';
-import { mealMemory } from './utils/mealMemory';
+import { diarySuggestions } from './utils/mealMemory';
 import { playTick } from './utils/sound';
 
 type MainTab = 'today' | 'trends';
@@ -51,27 +59,32 @@ const BEZEL_TICKS = Array.from({ length: 24 }, (_, i) => i * 15);
 export default function App() {
   const store = useFitStore();
   const [tab, setTab] = useState<MainTab>('today');
+  const [energyOpen, setEnergyOpen] = useState(false);
+  const [glance, setGlance] = useState(false);
+  const [editingMeal, setEditingMeal] = useState<MealEntry | null>(null);
+  const [mealTime, setMealTime] = useState('');
   const [mealSheetOpen, setMealSheetOpen] = useState(false);
+  const [prepared,setPrepared]=useState<{key:string;session:DayScheduleItem}|null>(null);
   const [coachOpen, setCoachOpen] = useState(false);
   const [scienceOpen, setScienceOpen] = useState(false);
-  const [equivIdx, setEquivIdx] = useState(0);
+  const [configuring, configure] = useState(false);
   const [coachInitTab, setCoachInitTab] = useState<CoachTab>('plan');
-  const [pokeLine, setPokeLine] = useState<string | null>(null);
-  const [pokeBounce, setPokeBounce] = useState(false);
   const [undoToast, setUndoToast] = useState<{
+    serial: number; date:string;
     message: string;
     actionLabel: string;
     onUndo: () => void;
   } | null>(null);
+  const undoSerial = useRef(0);
   const undoTimerRef = useRef<number | null>(null);
 
   const showUndoToast = (message: string, onUndo: () => void, actionLabel = '撤销') => {
     if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
-    setUndoToast({ message, actionLabel, onUndo });
+    setUndoToast({ serial:++undoSerial.current, date:store.selectedDate, message, actionLabel, onUndo });
     undoTimerRef.current = window.setTimeout(() => {
       setUndoToast(null);
       undoTimerRef.current = null;
-    }, 3500);
+    }, 5000);
   };
 
   const {
@@ -87,6 +100,21 @@ export default function App() {
     needsBackup,
   } = store;
   const { settings } = state;
+  const mealLog = useMemo(() => newestMeals(today.meals), [today.meals]);
+
+  // Keep the selected diary day while the editor is open, including across midnight.
+  function openMeal(entry?: MealEntry) {
+    store.holdSelectedDate();
+    if (entry) {
+      setMealTime(entry.time);
+      setEditingMeal(entry);
+    } else setMealSheetOpen(true);
+  }
+  function closeMeal() {
+    setMealSheetOpen(false);
+    setEditingMeal(null);
+    setSelectedDate(selectedDate);
+  }
 
   const openCoach = (targetTab: CoachTab) => {
     playTick(settings.soundEnabled);
@@ -94,8 +122,8 @@ export default function App() {
     setCoachOpen(true);
   };
 
-  const isToday = selectedDate === getLocalDateStr();
-  const atmosphere = getTimeAtmosphere(new Date().getHours());
+  const isToday = selectedDate === store.liveDate;
+  const atmosphere = getTimeAtmosphere(store.hour);
 
   const ringR = 38;
   const ringC = 2 * Math.PI * ringR;
@@ -116,47 +144,18 @@ export default function App() {
   );
 
   // 3-pillar daily execution micro-LEDs: Calorie control, Protein target, Hydration target
-  const pillarKcalOk = summary.kcalIn > 0 && (summary.remainingKcal >= 0 || today.cheatUsed);
+  const pendingAmount=today.meals.some(m=>!m.demo && !m.isCheat && m.parts?.some(p=>p.uncertain));
+  const onlyBrief=!!today.brief && !today.meals.some(m=>!m.demo&&!m.isCheat);
+  const partialDay=pendingAmount || today.dietLog==='漏记';
+  const pillarKcalOk = !pendingAmount && today.dietLog==='完整' && !today.cheatUsed && summary.kcalIn>=science.safeKcalMin && summary.remainingKcal>=0;
   const pillarProteinOk = summary.protein >= settings.proteinTarget * 0.85;
   const pillarWaterOk = summary.waterMl >= settings.waterTarget;
 
-  // Tappable dorm/canteen food equivalents for remaining calories
-  const dormEquivalents = useMemo(() => {
-    if (today.cheatUsed) {
-      return ['本周 Refeed 特批 · 吃爽这一顿，明天回归缺口', '餐后补水 500ml · 稳住瘦素不暴食'];
-    }
-    const rem = summary.remainingKcal;
-    if (rem < 0) {
-
-      return [
-        `已超预算约 ${Math.abs(rem)} kcal，先核对份量`,
-        '下顿按原计划吃，不用额外加练',
-      ];
-    }
-    if (rem < 220) {
-      return [
-        translateRemainingKcal(rem, false),
-        '≈ 1 袋即食鸡胸(100g) + 1 颗卤蛋(50g)',
-        '≈ 1 杯无糖酸奶(150g) + 1 颗水煮蛋',
-      ];
-    }
-    if (rem < 520) {
-      return [
-        translateRemainingKcal(rem, false),
-        '≈ 2 袋即食鸡胸(200g) + 2 颗卤蛋',
-        '≈ 食堂半饭(120g) + 去皮鸡腿 + 清炒青菜',
-      ];
-    }
-    return [
-      translateRemainingKcal(rem, false),
-      '≈ 食堂半饭+两荤一素(420g) + 1 袋鸡胸',
-      '≈ 1 碗清汤麻辣烫(多菜肉蛋) + 无糖酸奶',
-    ];
-  }, [summary.remainingKcal, today.cheatUsed]);
-
-  const reviewDate = getLocalDateStr();
-  const review = useMemo(() => reviewPlan(state, reviewDate, science.safeKcalMin),
-    [state, reviewDate, science.safeKcalMin]);
+  const reviewDate = store.liveDate;
+  const maintenanceKcal=science.tdee;
+  const floor = science.safeKcalMin;
+  const review = useMemo(() => reviewPlan(state, reviewDate, floor, maintenanceKcal, science.recommendedKcal),
+    [state, reviewDate, floor, maintenanceKcal, science.recommendedKcal]);
   const coachInput = useMemo(
     () => ({
       today,
@@ -164,59 +163,48 @@ export default function App() {
       science,
       latestWeight,
       review,
-      schedule: state.activePlan.weekSchedule,
-      isToday,
+      mealPlan: state.activePlan.mealPlan, schedule: isToday?review.training.week:state.activePlan.weekSchedule,
+      isToday, hour: store.hour,
       summary,
       weeklyStats,
       cheatStatus,
     }),
-    [today, settings, science, latestWeight, review, state.activePlan.weekSchedule, isToday, summary, weeklyStats, cheatStatus]
+    [today, settings, science, latestWeight, review, state.activePlan, isToday, store.hour, summary, weeklyStats, cheatStatus]
   );
 
   const coachSnapshot = useMemo(() => evaluateStrictCoach(coachInput), [coachInput]);
   const todayPlan = useMemo(
-    () => getTodaySchedule(state.activePlan.weekSchedule),
-    [state.activePlan.weekSchedule]
+    () => getTodaySchedule(coachInput.schedule, selectedDate),
+    [coachInput.schedule, selectedDate]
   );
 
-  const memory = useMemo(() => mealMemory(
-    Object.keys(state.days).sort().reverse().flatMap(date => state.days[date].meals)
-  ), [state.days]);
-
-  const recentMeals = useMemo(() => {
-    const seen = new Set<string>();
-    const out: typeof today.meals = [];
-    const dates = Object.keys(state.days).sort().reverse();
-    for (const d of dates) {
-      for (const m of state.days[d].meals) {
-        if (m.isCheat || seen.has(m.name)) continue;
-        seen.add(m.name);
-        out.push(m);
-        if (out.length >= 4) return out;
-      }
-    }
-    return out;
-  }, [state.days]);
-
-  const coachLed =
-    coachSnapshot.bannerSeverity === 'alert'
-      ? { color: '#EF4444', soft: '#FEF2F2' }
-      : coachSnapshot.bannerSeverity === 'warn'
-        ? { color: '#D97706', soft: '#FFFBEB' }
-        : { color: '#059669', soft: '#ECFDF5' };
+  const workoutKey=[selectedDate,settings.scene,settings.excludedMoves?.join(','),settings.dumbbell,today.sore,today.poorSleep,todayPlan.item?.minutes,todayPlan.item?.title].join('-');
+  const workout=prepared?.key===workoutKey && !review.journey.recover ? prepared.session : todayPlan.item;
+  const {memory,recentMeals}=useMemo(()=>diarySuggestions(state.days,selectedDate,settings.ignoreHistory),
+    [state.days,selectedDate,settings.ignoreHistory]);
 
   const handleAddMealWithUndo: typeof store.addMeal = (meal) => {
     const created = store.addMeal(meal);
     showUndoToast(
-      `已记入 ${created.name.slice(0, 14)}${created.name.length > 14 ? '…' : ''} · ${created.kcal} kcal`,
-      () => store.removeMeal(created.id)
+      created.demo?'示例已保存 · 不计入热量':`已记入 ${created.name.slice(0, 14)}${created.name.length > 14 ? '…' : ''} · ${created.kcal} kcal`,
+      () => store.undoMealChange(created.id)
     );
     return created;
   };
 
+  const saveMeal = (changes: Partial<MealEntry>) => {
+    if (!editingMeal) return;
+    const next = { ...editingMeal, ...changes, time: mealTime || editingMeal.time };
+    if (JSON.stringify(next) !== JSON.stringify(editingMeal)) {
+      store.editMeal(next);
+      showUndoToast('已修改餐食', () => store.undoMealChange(editingMeal.id));
+    }
+    closeMeal();
+  };
+
   const handleRemoveMealWithUndo = (meal: (typeof today.meals)[number]) => {
     store.removeMeal(meal.id);
-    showUndoToast(`已删除 ${meal.name.slice(0, 14)}`, () => store.restoreMeal(meal), '恢复');
+    showUndoToast(`已删除 ${meal.name.slice(0, 14)}`, () => store.undoMealChange(meal.id), '恢复');
   };
 
   const handleAddWaterWithUndo: typeof store.addWater = (ml, drinkType = 'water') => {
@@ -231,11 +219,11 @@ export default function App() {
     minutes,
     kcal,
     intensity,
-    met
+    met, lifts, effort
   ) => {
-    const created = store.addWorkout(modes, tags, minutes, kcal, intensity, met);
-    showUndoToast(`已打卡 ${tags[0] || '训练'} · -${created.kcal} kcal`, () =>
-      store.removeWorkout(created.id)
+    const created = store.addWorkout(modes, tags, minutes, kcal, intensity, met, lifts, effort);
+    showUndoToast(effort==='吃力'?'训练已记 · 今天先恢复':`已练 ${created.minutes} 分钟 · 消耗约 ${created.kcal} kcal`, () =>
+      store.undoWorkout(created)
     );
     return created;
   };
@@ -245,29 +233,23 @@ export default function App() {
     showUndoToast(`已删除 ${w.tags[0] || '训练'}`, () => store.restoreWorkout(w), '恢复');
   };
 
-  const handlePokeCoach = () => {
-    playTick(settings.soundEnabled);
-    setPokeBounce(true);
-    setTimeout(() => setPokeBounce(false), 360);
-    const hr = new Date().getHours();
-    const pGap = Math.max(0, Math.round(settings.proteinTarget - summary.protein));
-    const lines =
-      coachSnapshot.bannerSeverity === 'alert'
-        ? ['别戳我了，先去把超标的热量走掉！', '红牌警告中，今晚停口喝水，少找借口。']
-        : hr >= 21
-          ? ['宵夜防线值班中，饿了就喝温水早点睡！', '管住 21 点后的嘴，明早秤上会有惊喜。']
-          : pGap > 30
-            ? [
-                `还差 ${pGap}g 蛋白，别光戳我，去补块鸡胸肉！`,
-                '想保住肌肉线条，蛋白质必须按克吃够。',
-              ]
-            : [
-                '今天节奏稳得不错，继续保持，不许夜宵破功。',
-                '耳麦随时在线，想改计划直接点右下角找我。',
-              ];
-    setPokeLine(lines[Math.floor(Math.random() * lines.length)]);
-    setTimeout(() => setPokeLine(null), 3200);
-  };
+  function followCoach(){
+    const action=coachSnapshot.focus.action;
+    if(action==='today')return setSelectedDate(store.liveDate);
+    if(action==='meal')return openMeal();
+    if(action==='resume'){document.getElementById('guided-session')?.click();return}
+    if(action==='check'){
+      const pending=today.meals.find(m=>!m.demo&&!m.isCheat&&m.parts?.some(p=>p.uncertain));
+      if(pending){openMeal(pending);return}
+      document.getElementById('meal-log')?.scrollIntoView({
+        behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'center'});
+      return;
+    }
+    openCoach(action==='review'?'weekly':'plan');
+  }
+
+  if (!settings.profileMode || configuring) return <ProfileSetup store={store} close={() => configure(false)}/>;
+  if (settings.profileMode !== 'guided' || latestWeight < 18.5 * (settings.heightCm/100)**2) return <Journal store={store} edit={()=>configure(true)}/>;
 
   return (
     <div className="relative z-10 min-h-dvh text-[#111318]">
@@ -283,13 +265,16 @@ export default function App() {
                   setSelectedDate(shiftDate(selectedDate, -1));
                 }}
                 aria-label="前一天"
-                className="tactile flex h-7 w-7 items-center justify-center rounded-full text-[#6B7280] hover:text-[#111318]"
+                className="tactile flex h-9 w-9 items-center justify-center rounded-full text-[#6B7280] hover:text-[#111318]"
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
               </button>
-              <span className="whitespace-nowrap px-1.5 text-[13px] font-bold tracking-tight text-[#111318]">
+              <button type="button" key={selectedDate} disabled={isToday}
+                aria-label={isToday ? '今天' : formatDateLabel(selectedDate) + '，点按回到今天'}
+                onClick={() => { playTick(settings.soundEnabled); setSelectedDate(getLocalDateStr()); }}
+                className="fit-arrive whitespace-nowrap px-1.5 text-[13px] font-bold tracking-tight text-[#047857] disabled:text-[#111318]">
                 {formatDateLabel(selectedDate)}
-              </span>
+              </button>
               <button
                 type="button"
                 disabled={isToday}
@@ -298,7 +283,7 @@ export default function App() {
                   setSelectedDate(shiftDate(selectedDate, 1));
                 }}
                 aria-label="后一天"
-                className={`tactile flex h-7 w-7 items-center justify-center rounded-full text-[#6B7280] ${
+                className={`tactile flex h-9 w-9 items-center justify-center rounded-full text-[#6B7280] ${
                   isToday ? 'opacity-25' : 'hover:text-[#111318]'
                 }`}
               >
@@ -307,8 +292,8 @@ export default function App() {
             </div>
 
             {/* 3-Pillar Daily Status Micro-LEDs (控卡 · 蛋白 · 喝水) */}
-            <div
-              className="flex items-center gap-1 rounded-full px-1 py-1.5"
+            <button type="button" onClick={() => setGlance(!glance)} aria-expanded={glance}
+              className="tactile flex h-9 w-10 items-center justify-center gap-1 rounded-full"
               title="今日三环：热量控稳 / 蛋白保肌 / 饮水达标"
               aria-label="今日三环完成度"
             >
@@ -333,7 +318,33 @@ export default function App() {
                   boxShadow: pillarWaterOk ? '0 0 6px rgba(14,165,233,0.6)' : 'none',
                 }}
               />
-            </div>
+            </button>
+            {glance && (
+              <div className="fixed inset-0 z-[60]" onClick={() => setGlance(false)} onKeyDown={e => { if (e.key === 'Escape') setGlance(false); }}>
+                <div className="mx-auto max-w-[430px] px-4 pt-safe">
+                  <div role="status" className="fit-arrive mt-12 rounded-3xl border border-black/5 bg-white p-4 shadow-xl">
+                    <div className="mb-3 flex justify-between text-xs font-semibold">
+                      <span>{formatDateLabel(selectedDate)} · 记录进度</span>
+                      <button type="button" autoFocus className="text-[#047857]">收起</button>
+                    </div>
+                    {([
+                      ['热量', summary.kcalIn, settings.kcalTarget, 'kcal', '#10B981'],
+                      ['蛋白质', summary.protein, settings.proteinTarget, 'g', '#F59E0B'],
+                      ['喝水', summary.waterMl, settings.waterTarget, 'ml', '#0EA5E9'],
+                    ] as const).map(([label,value,goal,unit,color],i) => (
+                      <div key={label} className="mt-2.5 flex items-center gap-2 text-xs">
+                        <span className="w-10">{label}</span>
+                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#EDF0F4]">
+                          <div className="fit-grow h-full rounded-full" style={{ backgroundColor: color,
+                            width: Math.min(100, value / Math.max(1,goal) * 100) + '%', animationDelay: i * 55 + 'ms' }} />
+                        </div>
+                        <span className="w-28 text-right text-[11px] tabular-nums text-[#596273]"><strong className="text-[#111318]">{value}</strong> / {goal} {unit}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
 
             <span className="hidden truncate text-[11px] text-[#6B7280] sm:inline">
               {isToday ? `${atmosphere.greeting} · ${atmosphere.hint}` : selectedDate}
@@ -341,18 +352,15 @@ export default function App() {
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            <FastingPill
-              enabled={settings.fastingEnabled}
-              eatStartHour={settings.eatStartHour}
-              eatEndHour={settings.eatEndHour}
-              soundEnabled={settings.soundEnabled}
-              onUpdate={store.updateSettings}
-            />
+            <select aria-label="切换生活场景" className="h-10 rounded-full bg-white px-3 shadow-2xs text-xs font-semibold text-emerald-800"
+              value={settings.scene} onChange={e=>{ store.applyPlanPatch({scene:e.target.value as Scene}); openCoach('blueprint') }}>
+              {Object.entries(scenes).map(([k,v])=><option key={k} value={k}>{v}</option>)}
+            </select>
             <button
               type="button"
               onClick={() => store.updateSettings({ soundEnabled: !settings.soundEnabled })}
               aria-label="音效开关"
-              className="hw-btn flex h-8 w-8 items-center justify-center rounded-full text-[#6B7280]"
+              className="hw-btn flex h-10 w-10 items-center justify-center rounded-full text-[#6B7280]"
             >
               {settings.soundEnabled ? (
                 <Volume2 className="h-3.5 w-3.5 text-[#10B981]" />
@@ -363,97 +371,12 @@ export default function App() {
           </div>
         </header>
 
+        {store.saveError && <p role="alert" className="mb-2 text-sm text-red-700">本机保存失败，请先在趋势页导出备份。</p>}
         {tab === 'today' ? (
           <main className="space-y-3">
-            {/* 0. Daylight Living Virtual AI Coach Presence Card */}
-            <section
-              className="coach-card animate-card-in relative overflow-hidden rounded-[22px] p-3"
-            >
-              <div className="flex items-center gap-3.5">
-                <button
-                  type="button"
-                  onClick={handlePokeCoach}
-                  aria-label="戳一戳铁律AI私教"
-                  className={`tactile shrink-0 ${pokeBounce ? 'animate-pop' : ''}`}
-                  title="点我互动"
-                >
-                  <CoachAvatar mood={coachSnapshot.bannerSeverity} size={60} />
-                </button>
-
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-[13px] font-bold tracking-tight text-[#111318]">
-                        铁律 AI 私教
-                      </span>
-                      <span aria-hidden className="flex h-2.5 items-end gap-[2px] px-0.5">
-                        <span
-                          className="w-[2px] rounded-full"
-                          style={{
-                            height: '100%',
-                            backgroundColor: coachLed.color,
-                            animation: 'eqBar 0.9s ease-in-out infinite',
-                          }}
-                        />
-                        <span
-                          className="w-[2px] rounded-full"
-                          style={{
-                            height: '100%',
-                            backgroundColor: coachLed.color,
-                            animation: 'eqBar 0.9s ease-in-out 0.2s infinite',
-                          }}
-                        />
-                        <span
-                          className="w-[2px] rounded-full"
-                          style={{
-                            height: '100%',
-                            backgroundColor: coachLed.color,
-                            animation: 'eqBar 0.9s ease-in-out 0.4s infinite',
-                          }}
-                        />
-                      </span>
-                      <span
-                        className="mono rounded-full px-1.5 py-0.5 text-[10px] font-bold"
-                        style={{ color: coachLed.color, backgroundColor: coachLed.soft }}
-                      >
-                        {coachSnapshot.score}分
-                      </span>
-                    </div>
-                    <span className="mono truncate text-[10px] font-medium text-[#6B7280]">
-                      {coachSnapshot.timeSlotTag} · {todayPlan.dayLabel}
-                    </span>
-                  </div>
-
-                  <p
-                    key={pokeLine ?? 'default'}
-                    className={`mt-1 text-pretty text-xs leading-[1.5] ${
-                      pokeLine ? 'animate-fade-in font-semibold text-[#B45309]' : 'text-[#4B5563]'
-                    }`}
-                  >
-                    {pokeLine ? `“${pokeLine}”` : coachSnapshot.bannerText}
-                  </p>
-
-                  <div className="mt-2 flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => openCoach('weekly')}
-                      className="tactile flex h-8 items-center gap-1 rounded-xl bg-[#ECFDF5] px-2.5 text-xs font-semibold text-[#047857]"
-                    >
-                      <CalendarDays className="h-3 w-3" />
-                      <span>调整计划</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openCoach('ask')}
-                      className="tactile flex h-8 items-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-[#4B5563]"
-                    >
-                      <MessageSquareText className="h-3 w-3" />
-                      <span>问私教</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </section>
+            <TodayCoach key={selectedDate} input={coachInput} snapshot={coachSnapshot} act={followCoach}
+              review={()=>openCoach(coachSnapshot.focus.action==='review'?'plan':'weekly')}
+              check={store.checkIn} feel={store.setFeeling}/>
 
             {/* 1. Flagship Apple Health Hero Card */}
             <section
@@ -465,7 +388,7 @@ export default function App() {
               <div className="relative z-10 flex items-center justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[#4B5563]">
-                    <span>{today.cheatUsed ? '本周 Refeed 放纵餐' : '今日还能吃'}</span>
+                    <span>{today.cheatUsed?'本周弹性餐':onlyBrief?'今天已简记':today.brief?'明细热量 · 不含简记':pendingAmount?'待核量 · 已记估算':partialDay?'仅已记热量':summary.remainingKcal<0?'超出参考预算':isToday?'今日剩余预算':formatDateLabel(selectedDate)+' · 剩余参考预算'}</span>
                     {today.cheatUsed && <Sparkles className="h-3.5 w-3.5 text-[#F59E0B]" />}
                     <button
                       type="button"
@@ -473,7 +396,7 @@ export default function App() {
                         playTick(settings.soundEnabled);
                         setScienceOpen(true);
                       }}
-                      aria-label="查看权威科学公式与文献依据"
+                      aria-label="查看估算方法与资料来源"
                       className="tactile inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[11px] font-medium text-[#4B5563] hover:bg-[#ECFDF5] hover:text-[#059669]"
                     >
                       <Info className="h-2.5 w-2.5" />
@@ -486,11 +409,13 @@ export default function App() {
                       <span className="text-3xl font-bold tracking-tight text-[#B45309]">
                         放轻松吃
                       </span>
+                    ) : onlyBrief ? (
+                      <b className="text-2xl">{today.brief?.kcal?'约 '+today.brief.kcal+' kcal':'份量未知'}</b>
                     ) : (
                       <>
                         <RollingNumber
-                          value={summary.remainingKcal}
-                          className={`mono text-[44px] leading-none font-bold tracking-tight ${
+                          value={partialDay?summary.kcalIn:Math.abs(summary.remainingKcal)}
+                          className={`mono text-[46px] leading-none font-bold tracking-[-0.04em] ${
                             summary.remainingKcal < 0 ? 'text-[#EF4444]' : 'text-[#111318]'
                           }`}
                         />
@@ -501,22 +426,20 @@ export default function App() {
 
                   <button
                     type="button"
-                    onClick={() => {
-                      playTick(settings.soundEnabled);
-                      setEquivIdx((i) => (i + 1) % dormEquivalents.length);
-                    }}
-                    className="tactile mt-2 flex max-w-full items-center gap-1 text-left text-xs text-[#6B7280] hover:text-[#111318]"
-                    title="点击切换食堂/宿舍等价食物参考"
-                  >
-                    <span className="truncate">
-                      {dormEquivalents[equivIdx % dormEquivalents.length]}
-                    </span>
+                    onClick={() => openCoach('blueprint')}
+                    className="tactile mt-2 inline-flex h-9 items-center gap-1.5 rounded-full bg-emerald-50 px-3 text-xs font-semibold text-emerald-800">
+                    <Utensils size={14}/>参考餐单<ChevronRight size={13}/>
                   </button>
                 </div>
 
                 {/* Precision Chronograph Dial */}
-                <div className="relative flex h-[102px] w-[102px] shrink-0 items-center justify-center">
-                  <svg aria-hidden="true" viewBox="0 0 104 104" className="h-[102px] w-[102px]">
+                <div className="relative flex h-[110px] w-[110px] shrink-0 items-center justify-center">
+                  <svg aria-hidden="true" viewBox="0 0 104 104" className="h-[110px] w-[110px]">
+                    <defs>
+                      <linearGradient id="energy-stroke" x1="0" y1="0" x2="1" y2="1">
+                        <stop stopColor="#047857"/><stop offset="1" stopColor="#34D399"/>
+                      </linearGradient>
+                    </defs>
                     <g>
                       {BEZEL_TICKS.map((deg) => (
                         <line
@@ -541,15 +464,15 @@ export default function App() {
                       r={ringR}
                       fill="none"
                       stroke="#DFEDE9"
-                      strokeWidth="8"
+                      strokeWidth="9"
                     />
                     <circle
                       cx="52"
                       cy="52"
                       r={ringR}
                       fill="none"
-                      stroke={ringColor}
-                      strokeWidth="8"
+                      stroke={ringColor === "#10B981" ? "url(#energy-stroke)" : ringColor}
+                      strokeWidth="9"
                       strokeLinecap="round"
                       strokeDasharray={ringC}
                       strokeDashoffset={ringC * (1 - progress)}
@@ -566,32 +489,32 @@ export default function App() {
                   </svg>
 
                   <div className="absolute inset-0 flex flex-col items-center justify-center">
-                    <span className="sr-only">已摄入（千卡）</span>
+                    <span className="text-[10px] font-medium text-[#596273]">{partialDay?'个人目标':'已记录'}</span>
                     <RollingNumber
-                      value={summary.kcalIn}
+                      value={partialDay?settings.kcalTarget:summary.kcalIn}
                       className="mono text-base font-bold leading-tight text-[#111318]"
                     />
-                    <span className="mono text-[11px] text-[#596273]">/ {settings.kcalTarget}</span>
+                    <span className="mono text-[11px] text-[#596273]">{partialDay?'kcal':'/ '+settings.kcalTarget}</span>
                   </div>
                 </div>
               </div>
 
               {/* Unified Soft Light Instrument Tray */}
-              <div className="relative z-10 mt-3.5 rounded-2xl bg-[#F5F6F9] p-3">
+              <div className="relative z-10 mt-3 rounded-2xl bg-[#F5F7F9] px-3 pb-2 pt-3">
                 <div className="mb-1.5 flex items-center justify-between text-xs">
                   <div className="flex items-center gap-1.5">
                     <span className="font-semibold text-[#374151]">蛋白质</span>
                     <span className="text-[10px] font-medium text-[#6B7280]">
-                      ISSN 保肌
+                      {partialDay||today.cheatUsed?'仅已记':proteinPct < 100 ? "还差 "+Math.ceil(settings.proteinTarget-summary.protein)+"g" : ""}
                     </span>
-                    {proteinPct >= 100 && (
+                    {proteinPct >= 100 && !partialDay && !today.cheatUsed && (
                       <span className="rounded-full bg-[#ECFDF5] px-1.5 py-0.5 text-[9px] font-bold text-[#059669]">
                         ✓ 达标
                       </span>
                     )}
                   </div>
                   <span className="mono font-bold text-[#111318]">
-                    <RollingNumber value={summary.protein} decimals={1} />
+                    {onlyBrief?'—':<RollingNumber value={summary.protein} decimals={1} />}
                     <span className="font-normal text-[#6B7280]"> / {settings.proteinTarget}g</span>
                   </span>
                 </div>
@@ -603,45 +526,56 @@ export default function App() {
                   {/* 80% ISSN minimum muscle-retention milestone tick */}
                   <span
                     aria-hidden
-                    title="80% 保肌底线"
+                    title="目标进度 80%"
                     className="pointer-events-none absolute top-0 bottom-0 w-[1.5px] bg-white/85"
                     style={{ left: '80%' }}
                   />
                 </div>
 
-                <div className="mt-3 grid grid-cols-3 divide-x divide-black/[0.06] border-t border-black/[0.06] pt-2.5 text-center">
+                <button type="button" aria-expanded={energyOpen} aria-controls="energy-detail"
+                  className="mt-1 flex min-h-9 w-full items-center justify-between text-xs text-slate-600"
+                  onClick={()=>{playTick(settings.soundEnabled);setEnergyOpen(!energyOpen)}}>
+                  <span className="flex items-center gap-1.5"><Activity size={15} className="text-sky-600"/>活动消耗
+                    <b className="mono text-slate-900">{summary.activeBurn} kcal</b></span>
+                  <span className="flex items-center gap-1">消耗明细<ChevronDown size={15} className={energyOpen?'rotate-180 transition-transform':'transition-transform'}/></span>
+                </button>
+                <div id="energy-detail" className="energy-detail" aria-hidden={!energyOpen}>
+                <div className="min-h-0 overflow-hidden"><div className="grid grid-cols-3 divide-x divide-black/[0.06] border-t border-black/[0.06] py-2.5 text-center">
                   <div>
-                    <div className="text-[11px] text-[#6B7280]">BMR 代谢</div>
+                    <div className="text-[11px] text-[#6B7280]">静息估算</div>
                     <div className="mono mt-0.5 text-sm font-semibold text-[#111318]">
                       {science.bmr}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[11px] text-[#6B7280]">活动消耗</div>
+                    <div className="text-[11px] text-[#6B7280]">训练估算</div>
                     <div className="mono mt-0.5 text-sm font-semibold text-[#0284C7]">
-                      +{summary.activeBurn}
+                      {summary.workoutKcal}
                     </div>
                   </div>
                   <div>
                     <div className="text-[11px] text-[#6B7280]">
-                      {summary.netDeficit > 1000 ? '缺口过深' : '预估缺口'}
+                      估算日消耗
                     </div>
-                    <div
-                      className={`mono mt-0.5 text-sm font-semibold ${
-                        summary.netDeficit > 1000 ? 'text-[#D97706]' : 'text-[#059669]'
-                      }`}
-                    >
-                      {summary.netDeficit > 0 ? `-${summary.netDeficit}` : '—'}
+                    <div className="mono mt-0.5 text-sm font-semibold text-[#059669]">
+                      {science.tdee}
                     </div>
                   </div>
                 </div>
+                <p className="pb-1 text-[11px] leading-4 text-slate-500">活动消耗取步行和训练估算中的较高值。全天估算已包含活动，不重复相加。</p>
+                </div></div>
               </div>
 
+              {today.brief && <button type="button" onClick={()=>openMeal()} className="fit-arrive mt-2 flex min-h-11 w-full items-center justify-between rounded-xl bg-amber-50 px-3 text-left text-xs text-amber-900">
+                <b>简记 · {today.brief.label}</b><span>{today.brief.kcal?'另约 '+today.brief.kcal+' kcal':'份量未知'} · 修改 ›</span>
+              </button>}
               {today.meals.length > 0 && (
-                <div className="relative z-10 mt-3 divide-y divide-black/[0.05] border-t border-black/[0.06] pt-1">
-                  {today.meals.map((m) => (
-                    <div key={m.id} className="flex items-center justify-between py-2 text-xs">
-                      <div className="flex min-w-0 items-center gap-2 pr-2">
+                <div id="meal-log" className="relative z-10 mt-1.5 -mb-1.5 divide-y divide-black/[0.05]">
+                  {mealLog.map((m) => (
+                    <div key={m.id} className="fit-arrive flex items-center justify-between py-1 text-xs">
+                      <button type="button" disabled={m.isCheat} aria-label={'编辑餐食 ' + m.name}
+                        onClick={() => { openMeal(m); }}
+                        className="tactile flex min-h-11 min-w-0 flex-1 items-center gap-2 py-1.5 pr-2 text-left">
                         <span
                           aria-hidden
                           className="h-1.5 w-1.5 shrink-0 rounded-full"
@@ -653,29 +587,44 @@ export default function App() {
                                 : '#94A3B8',
                           }}
                         />
-                        <span className="mono text-[10px] text-[#9CA3AF]">{m.time}</span>
-                        <span className="truncate font-medium text-[#111318]">{m.name}</span>
-                      </div>
+                        <span className="mono text-[11px] text-slate-500">{m.time}</span>
+                        <span className="truncate font-medium text-[#111318]">{m.demo?'示例 · 不计入 ':m.parts?.some(p=>p.uncertain)?'待核量 · ':''}{m.name}</span>
+                        {!m.isCheat && <ChevronRight className="h-3 w-3 shrink-0 text-gray-400" />}
+                      </button>
                       <div className="mono flex shrink-0 items-center gap-2">
                         {m.isCheat ? (
-                          <span className="font-semibold text-[#D97706]">Refeed ✨</span>
+                          <span className="font-semibold text-[#D97706]">弹性餐 ✨</span>
                         ) : (
                           <span className="text-[#6B7280]">
                             <strong className="font-bold text-[#111318]">{m.kcal}</strong> ·{' '}
                             {m.protein}g
                           </span>
                         )}
-                        <button
+                        {!m.isCheat && <button
                           type="button"
                           onClick={() => handleRemoveMealWithUndo(m)}
-                          aria-label="删除餐食"
-                          className="text-[#9CA3AF] hover:text-[#EF4444]"
+                          aria-label={"删除餐食 "+m.name}
+                          className="tactile -mx-2 grid size-10 place-items-center rounded-full text-slate-400 active:bg-rose-50 active:text-rose-600"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        </button>}
                       </div>
                     </div>
                   ))}
+                  {today.meals.some(m=>!m.demo&&!m.isCheat) && <details className="group text-[11px] text-slate-600">
+                    <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between">
+                      <span>吃完感觉如何？</span><span className="text-emerald-800">{mealLog.find(m=>!m.demo&&!m.isCheat)?.fullness??'选填'} ›</span>
+                    </summary>
+                    {mealLog.filter(m=>!m.demo&&!m.isCheat).map(m=><div key={m.id} className="fit-arrive flex items-center gap-1 pb-1">
+                      <span className="flex-1 truncate">{m.time} {m.name}</span>
+                      {(['还饿','刚好','有点撑'] as const).map(v=><button type="button" key={v} className="fit-choice min-h-10 shrink-0 rounded-xl bg-slate-50 px-2 aria-pressed:bg-emerald-700 aria-pressed:text-white" aria-pressed={m.fullness===v} onClick={()=>store.rateMeal(m.id,m.fullness===v?undefined:v)}>{v}</button>)}
+                    </div>)}
+                  </details>}
+                  {!today.brief && !today.cheatUsed && today.meals.some(m=>!m.demo) && <div className="flex items-center gap-2 py-1 text-[11px] text-slate-500">
+                    <span className="mr-auto" role="status">{today.dietLog==='漏记'?'不参与饮食校准':pendingAmount?'点餐食核对份量':today.dietLog?'已记全 · 修改后需再确认':'全天饮食记全了吗？'}</span>
+                    {(['完整','漏记'] as const).map(v=><button key={v} className="fit-choice min-h-9 rounded-xl bg-slate-50 px-3 aria-pressed:bg-emerald-100 aria-pressed:text-emerald-900" aria-pressed={today.dietLog===v}
+                      onClick={()=>store.checkIn({dietLog:today.dietLog===v?undefined:v})}>{v==='完整'?'记全了':'有漏记'}</button>)}
+                  </div>}
                 </div>
               )}
             </section>
@@ -684,9 +633,10 @@ export default function App() {
             <WaterWaveCard
               waterMl={summary.waterMl}
               targetMl={settings.waterTarget}
-              hasLogs={today.waterLogs.length > 0}
+              key={selectedDate} logs={today.waterLogs}
               soundEnabled={settings.soundEnabled}
               onAdd={handleAddWaterWithUndo}
+              onShowLogs={()=>setUndoToast(prev=>prev?.onUndo===store.undoLastWater ? null : prev)}
               onUndo={() => {
                 store.undoLastWater();
                 // Only dismiss the toast for this day's water, preserving other undo actions.
@@ -694,11 +644,11 @@ export default function App() {
               }}
             />
 
-            {/* 3. Physical Notched 7-Day Refeed Ticket */}
+            {/* 3. Physical Notched 7-Day 弹性餐 Ticket */}
             <CheatMealStrip
               stamps={cheatStatus.stamps}
               cycle={cheatStatus.cycle}
-              unlocked={cheatStatus.unlocked}
+              unlocked={cheatStatus.unlocked} blocked={cheatStatus.blocked} onRecord={()=>openMeal()}
               activeToday={cheatStatus.activeToday}
               daysLeft={cheatStatus.daysLeft}
               soundEnabled={settings.soundEnabled}
@@ -707,11 +657,26 @@ export default function App() {
             />
 
             {/* 4. Pro 3-Mode Combinable Workout Card */}
+            <div id="workout-start" className="relative -mb-3 scroll-mt-4"/>
             <WorkoutCard
-              weightKg={latestWeight}
+              trainingOptions={review.training} sore={today.sore} poorSleep={today.poorSleep}
+              isToday={isToday} progress={review.strength} regular={settings.experience==='regular'}
+              draft={today.strengthDraft} onDraft={store.setStrengthDraft}
+              date={selectedDate}
+              weightKg={isToday?latestWeight:state.weights.findLast(w=>w.date<=selectedDate)?.kg??settings.startWeight}
               steps={today.steps}
               stepsTarget={settings.stepsTarget}
+              recoveryDay={isToday && (!!review.training.draftNotice || (!today.strengthDraft && !!workout?.note && !workout.minutes))}
+              plan={workout}
+              key={[workoutKey,workout?.minutes,workout?.title].join('-')}
               workouts={today.workouts}
+              history={Object.keys(state.days).filter(date => date <= selectedDate).sort().reverse().flatMap(date => state.days[date].workouts)}
+              onEditWorkout={entry => {
+                const prev = today.workouts.find(w => w.id === entry.id);
+                if (!prev) return;
+                store.editWorkout(entry);
+                showUndoToast('已修改训练', () => store.editWorkout(prev));
+              }}
               soundEnabled={settings.soundEnabled}
               onSetSteps={store.setSteps}
               onAddWorkout={handleAddWorkoutWithUndo}
@@ -722,31 +687,48 @@ export default function App() {
             />
           </main>
         ) : (
-          <TrendsTab
+          <TrendsTab liveDate={store.liveDate} selectedDate={selectedDate} onDay={date=>{
+            setSelectedDate(date);
+            setTab('today');
+            requestAnimationFrame(()=>{
+              const log=document.getElementById('meal-log');
+              if(log)log.scrollIntoView({block:'center'});
+              else window.scrollTo({top:0});
+            });
+          }} onProfile={()=>configure(true)}
             weights={state.weights}
-            days={state.days}
+            review={review}
+            onReview={() => openCoach('weekly')}
+            recovery={store.recovery}
             settings={settings}
             science={science}
-            weeklyStats={weeklyStats}
             needsBackup={needsBackup}
             onLogWeight={store.logWeight}
             onUpdateSettings={store.updateSettings}
             onApplyScienceTargets={store.applyScienceTargets}
             onExportJson={store.exportJson}
-            onImportJson={store.importJson}
+            onImportJson={raw => {
+              const ok = store.importJson(raw);
+              if (ok) setUndoToast(null);
+              return ok;
+            }}
             onCopyMarkdownRow={store.getTodayMarkdownRow}
-            onResetForFreshStart={store.resetForFreshStart}
+            onResetForFreshStart={() => {
+              const ok = store.resetForFreshStart();
+              if (ok) setUndoToast(null);
+              return ok;
+            }}
           />
         )}
       </div>
 
-      {/* Tactile 3.5s Undo Toast above Floating Dock */}
-      {undoToast && (
-        <div
-          className="animate-pop fixed inset-x-0 z-50 mx-auto flex max-w-[430px] justify-center px-5 pointer-events-none"
+      {/* Tactile 5s Undo Toast above Floating Dock */}
+      {undoToast && undoToast.date===selectedDate && tab === 'today' && (
+        <div key={undoToast.serial}
+          className="fit-arrive fixed inset-x-0 z-[45] mx-auto flex max-w-[430px] justify-center px-5 pointer-events-none"
           style={{ bottom: 'calc(84px + env(safe-area-inset-bottom, 0px))' }}
         >
-          <div className="pointer-events-auto flex items-center gap-3 rounded-full bg-[#111318] py-2 pl-4 pr-2 text-xs text-white shadow-[0_12px_28px_rgba(17,19,24,0.28)]">
+          <div className="fit-undo pointer-events-auto relative flex items-center gap-3 overflow-hidden rounded-full bg-[#111318] py-2 pl-4 pr-2 text-xs text-white shadow-[0_12px_28px_rgba(17,19,24,0.28)]">
             <span role="status" className="max-w-[220px] truncate font-medium">{undoToast.message}</span>
             <button
               type="button"
@@ -771,6 +753,7 @@ export default function App() {
             type="button"
             onClick={() => {
               playTick(settings.soundEnabled);
+              window.scrollTo({ top: 0, behavior: tab === 'today' && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
               setTab('today');
             }}
             aria-current={tab === 'today' ? 'page' : undefined}
@@ -786,7 +769,7 @@ export default function App() {
             type="button"
             onClick={() => {
               playTick(settings.soundEnabled);
-              setMealSheetOpen(true);
+              openMeal();
             }}
             className="tactile flex h-11 items-center justify-center gap-1 rounded-full bg-[#111318] px-4 text-[13px] font-bold text-white"
           >
@@ -807,6 +790,7 @@ export default function App() {
             type="button"
             onClick={() => {
               playTick(settings.soundEnabled);
+              window.scrollTo({ top: 0, behavior: tab === 'trends' && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
               setTab('trends');
             }}
             aria-current={tab === 'trends' ? 'page' : undefined}
@@ -823,20 +807,56 @@ export default function App() {
         </div>
       </nav>
 
-      <MealSheet
+      {editingMeal && today.meals.some(m=>m.id===editingMeal.id) && (
+        <BottomSheet label="编辑餐食" onClose={closeMeal}>
+          <div className="min-h-0 overflow-y-auto overscroll-contain px-4 pb-2">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 tabIndex={-1} className="font-bold outline-none">{isToday?'编辑餐食':selectedDate.slice(5)+' · 编辑'}</h3>
+              <input aria-label="用餐时间" type="time" className="min-h-10 rounded-xl bg-[#F5F6F9] px-2 py-1 text-base"
+                value={mealTime} onChange={e => setMealTime(e.target.value)} />
+              <button className="p-2 text-sm text-[#596273]" onClick={closeMeal}>取消</button>
+            </div>
+            {editingMeal.parts?.length ? (
+              <PhotoMealPanel editing={editingMeal} memory={memory} settings={settings} soundEnabled={settings.soundEnabled}
+                onUpdateSettings={store.updateSettings} onConfirmMeal={saveMeal} />
+            ) : (
+              <MealEditForm meal={editingMeal} save={saveMeal} />
+            )}
+          </div>
+        </BottomSheet>
+      )}
+      <MealSheet key={selectedDate+String(mealSheetOpen)}
+        date={selectedDate} isToday={isToday} brief={today.brief} needProtein={!partialDay && !today.cheatUsed && summary.protein<settings.proteinTarget}
+        saveBrief={brief=>{
+          const old=today.brief;
+          store.checkIn({brief});
+          showUndoToast(brief?'已简记 · 不参与校准':'已移除简记',()=>store.checkIn({brief:old,dietLog:state.days[selectedDate]?.dietLog}));
+        }}
         open={mealSheetOpen}
         presets={state.presets}
         recentMeals={recentMeals}
         memory={memory}
         settings={settings}
         soundEnabled={settings.soundEnabled}
-        onClose={() => setMealSheetOpen(false)}
+        onClose={closeMeal}
         onUpdateSettings={store.updateSettings}
         onLogMeal={handleAddMealWithUndo}
         onAddPreset={store.addPreset}
       />
 
       <CoachSheet
+        onPrepare={session=>{
+          setPrepared({key:workoutKey,session});
+          setCoachOpen(false);setTab('today');
+          requestAnimationFrame(()=>document.getElementById('workout-start')?.scrollIntoView({
+            behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'
+          }));
+        }}
+        onLogPlan={m => {
+          setCoachOpen(false);
+          setTab('today');
+          handleAddMealWithUndo({name:m.slot+' · '+m.suggestion,kcal:m.kcal,protein:m.protein,parts:m.parts});
+        }}
         open={coachOpen}
         initialTab={coachInitTab}
         snapshot={coachSnapshot}
@@ -847,8 +867,9 @@ export default function App() {
         onUpdateSettings={store.updateSettings}
         onApplyPlanPatch={store.applyPlanPatch}
         onQuickWater={(ml) => handleAddWaterWithUndo(ml, 'water')}
-        onOpenMeal={() => setMealSheetOpen(true)}
+        onOpenMeal={() => openMeal()}
         onUndoReview={store.undoReview}
+        onCheck={store.checkIn} onFeeling={store.setFeeling}
       />
       <ScienceModal
         open={scienceOpen}

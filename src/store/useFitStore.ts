@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { undoWorkoutSave } from '../utils/strength';
+import { undoMeal } from '../utils/diary';
+import {flexStatus} from '../utils/flexMeal';
+import {eatingWindows,intakeText} from '../utils/mealWindows';
+import { makePlan, menu, schedule, matches, scenes } from '../utils/plans';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { backupJson, prepareRestore } from '../utils/backup';
 import { DEFAULT_PRESETS, DRINK_META } from '../data/presets';
 import type {
   ActivePlan,
@@ -20,6 +26,32 @@ import {
 } from '../utils/science';
 
 const STORAGE_KEY = 'qinglv_fit_state_v1';
+const RECOVERY = STORAGE_KEY + '_recovery';
+
+function readRecovery() {
+  try {
+    const raw = localStorage.getItem(RECOVERY);
+    return raw ? JSON.parse(raw) as { date: string; json: string } : null;
+  } catch { return null; }
+}
+
+// Publish persistence results only when a recovery point or save status changes.
+function createSaveStatus() {
+  let status = { recovery: readRecovery(), saveError: false };
+  const listeners = new Set<() => void>();
+  return {
+    subscribe(fn: () => void) {
+      listeners.add(fn);
+      return () => { listeners.delete(fn); };
+    },
+    read: () => status,
+    publish(saveError: boolean, recovery = status.recovery) {
+      if (saveError === status.saveError && recovery === status.recovery) return;
+      status = { recovery, saveError };
+      listeners.forEach(fn=>fn());
+    },
+  };
+}
 
 export function getLocalDateStr(d = new Date()): string {
   const y = d.getFullYear();
@@ -37,18 +69,18 @@ function uid(): string {
 }
 
 const DEFAULT_SETTINGS: AppSettings = {
-  heightCm: 176,
-  age: 20,
+  heightCm: 0,
+  age: 0,
   sex: 'male',
   activityFactor: 1.375,
-  kcalTarget: 1650,
-  proteinTarget: 115,
-  waterTarget: 2600,
+  kcalTarget: 0,
+  proteinTarget: 0,
+  waterTarget: 0,
   stepsTarget: 10000,
   weeklyWorkoutTarget: 3,
-  startWeight: 95.0,
-  targetWeight: 75.0,
-  fastingEnabled: true,
+  startWeight: 0,
+  targetWeight: 0,
+  fastingEnabled: false,
   eatStartHour: 12,
   eatEndHour: 20,
   soundEnabled: true,
@@ -64,34 +96,14 @@ const DEFAULT_SETTINGS: AppSettings = {
 };
 
 const DEFAULT_ACTIVE_PLAN: ActivePlan = {
-  title: '稳健保肌 · 三模式减脂计划',
-  citation: '依据：Mifflin-St Jeor · ISSN 1.6g/kg · WHO 活动指南',
-  updatedAt: '2026-12-20',
-  waterSchedule: '晨起 350ml · 上午 500ml · 餐前各 300ml · 训练中 500ml · 睡前小口',
-  mealPlan: [
-    { slot: '早/首餐', suggestion: '双蛋100g + 无糖豆浆300ml + 全麦吐司60g', kcal: 380, protein: 26 },
-    { slot: '午餐', suggestion: '食堂半饭120g + 两荤150g + 绿叶菜150g（过水去油）', kcal: 560, protein: 35 },
-    { slot: '晚餐', suggestion: '清汤麻辣烫（蔬菜260g+鸡胸/瘦肉140g）或轻食盒380g', kcal: 480, protein: 38 },
-  ],
-  weekSchedule: [
-    { day: '周一', modes: ['gym'], title: '推日·胸肩三头 + 爬坡15m', minutes: 55 },
-    { day: '周二', modes: ['outdoor'], title: '操场慢跑 / 快走恢复', minutes: 35 },
-    { day: '周三', modes: ['gym'], title: '拉日·背二头 + 椭圆机15m', minutes: 55 },
-    { day: '周四', modes: [], title: '主动恢复 · 步数拉满 10k', minutes: 0 },
-    { day: '周五', modes: ['gym', 'outdoor'], title: '腿臀分化 + 户外快走', minutes: 55 },
-    { day: '周六', modes: ['home'], title: '居家核心 + 拉伸放松', minutes: 30 },
-    { day: '周日', modes: [], title: 'Refeed 放纵餐日 · 稳瘦素', minutes: 0, isRefeed: true },
-  ],
+  title: '待建立计划', citation: '', updatedAt: '', mealPlan: [], weekSchedule: [], waterSchedule: '',
 };
 
-function createInitialState(): FitState {
+export function createInitialState(): FitState {
   return {
     version: 3,
     days: {},
-    weights: [
-      { date: '2026-09-07', kg: 95.0 },
-      { date: '2026-09-28', kg: 92.25 },
-    ],
+    weights: [],
     presets: DEFAULT_PRESETS,
     settings: DEFAULT_SETTINGS,
     activePlan: DEFAULT_ACTIVE_PLAN,
@@ -134,25 +146,57 @@ export function emptyDay(date: string): DayRecord {
   return { date, meals: [], waterLogs: [], steps: 0, workouts: [], cheatUsed: false };
 }
 
-function diffDays(dateA: string, dateB: string): number {
-  const a = new Date(dateA + 'T00:00:00').getTime();
-  const b = new Date(dateB + 'T00:00:00').getTime();
-  return Math.round((b - a) / 86400000);
-}
-
 export function useFitStore() {
   const [state, setState] = useState<FitState>(() => loadState());
-  const [selectedDate, setSelectedDate] = useState<string>(() => getLocalDateStr());
+  const [clock,setClock] = useState(()=>new Date());
+  const [pinnedDate,pinDate] = useState<string | null>(null);
+  const liveDate = getLocalDateStr(clock);
+  const selectedDate = pinnedDate ?? liveDate;
+  const setSelectedDate = (value:string)=>pinDate(value===getLocalDateStr()?null:value);
+  useEffect(()=>{
+    let timer: number;
+    function schedule() {
+      const now = new Date();
+      const next = new Date(now);
+      next.setHours(now.getHours()+1,0,0,0);
+      timer=window.setTimeout(sync,Math.max(1,next.getTime()-now.getTime()));
+    }
+    function sync() {
+      window.clearTimeout(timer);
+      setClock(new Date());
+      schedule();
+    }
+    schedule();
+    document.addEventListener('visibilitychange',sync);
+    return ()=>{window.clearTimeout(timer);document.removeEventListener('visibilitychange',sync)};
+  },[]);
+
+  const [status] = useState(createSaveStatus);
+  const { recovery, saveError } = useSyncExternalStore(status.subscribe,status.read);
+  const snapshot = useCallback((previous: FitState) => {
+    const point = { date: getLocalDateStr(), json: backupJson(previous) };
+    localStorage.setItem(RECOVERY, JSON.stringify(point));
+    status.publish(status.read().saveError,point);
+  }, [status]);
 
   useEffect(() => {
+    if (!state.settings.profileMode) return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // ignore
-    }
-  }, [state]);
+      const raw = localStorage.getItem(STORAGE_KEY);
+      const json = JSON.stringify(state);
+      if (raw && raw !== json && status.read().recovery?.date !== getLocalDateStr()) {
+        const previous = JSON.parse(raw) as FitState;
+        if (previous.weights?.length || Object.keys(previous.days ?? {}).length) {
+          try { snapshot(previous); } catch { /* Prioritize saving the current log. */ }
+        }
+      }
+      localStorage.setItem(STORAGE_KEY, json);
+      status.publish(false);
+    } catch { status.publish(true); }
+  }, [state, status, snapshot]);
 
-  const today = state.days[selectedDate] ?? emptyDay(selectedDate);
+  const selectedDay=state.days[selectedDate]??emptyDay(selectedDate);
+  const today=useMemo(()=>selectedDay.brief?{...selectedDay,dietLog:'漏记' as const}:selectedDay,[selectedDay]);
 
   const latestWeight = useMemo(() => {
     if (state.weights.length === 0) return state.settings.startWeight;
@@ -164,13 +208,13 @@ export function useFitStore() {
       calcScienceProfile({
         heightCm: state.settings.heightCm,
         weightKg: latestWeight,
-        age: state.settings.age,
+        age: state.settings.age, pace: state.settings.pace, targetWeight: state.settings.targetWeight,
         sex: state.settings.sex,
         activityFactor: state.settings.activityFactor,
       }),
     [
       state.settings.heightCm,
-      state.settings.age,
+      state.settings.age, state.settings.pace, state.settings.targetWeight,
       state.settings.sex,
       state.settings.activityFactor,
       latestWeight,
@@ -178,12 +222,14 @@ export function useFitStore() {
   );
 
   const updateDay = useCallback(
-    (updater: (day: DayRecord) => DayRecord, date = selectedDate) => {
+    (updater: (day: DayRecord) => DayRecord, date = selectedDate,feedback=false) => {
       setState((prev) => {
         const cur = prev.days[date] ?? emptyDay(date);
+        const next=updater(cur);
+        if(!feedback && (next.meals!==cur.meals || next.brief!==cur.brief) && cur.dietLog==='完整') next.dietLog=undefined;
         return {
           ...prev,
-          days: { ...prev.days, [date]: updater(cur) },
+          days: { ...prev.days, [date]: next },
         };
       });
     },
@@ -207,30 +253,24 @@ export function useFitStore() {
       updateDay((day) => ({
         ...day,
         meals: [entry, ...day.meals],
-      }));
+      }), selectedDate, !!entry.demo);
       return entry;
     },
-    [updateDay]
+    [updateDay, selectedDate]
   );
 
-  const restoreMeal = useCallback(
-    (entry: MealEntry) => {
-      updateDay((day) => ({
-        ...day,
-        meals: [entry, ...day.meals.filter((m) => m.id !== entry.id)],
-      }));
-    },
-    [updateDay]
-  );
+  const undoMealChange = (id: string) => {
+    updateDay(day => undoMeal(day, selectedDay, id), selectedDate, true);
+  };
 
   const removeMeal = useCallback(
     (id: string) => {
       updateDay((day) => ({
         ...day,
-        meals: day.meals.filter((m) => m.id !== id),
-      }));
+        meals: day.meals.filter((m) => m.id !== id || m.isCheat),
+      }), selectedDate, !!selectedDay.meals.find(m=>m.id===id)?.demo);
     },
-    [updateDay]
+    [updateDay, selectedDate, selectedDay.meals]
   );
 
   const addWater = useCallback(
@@ -269,25 +309,28 @@ export function useFitStore() {
       minutes: number,
       kcal: number,
       intensity: IntensityLevel = 'moderate',
-      met = 6.0
+      met = 6.0,
+      lifts?: WorkoutEntry['lifts'], effort?: WorkoutEntry['effort']
     ): WorkoutEntry => {
       const entry: WorkoutEntry = {
         id: uid(),
         modes,
         tags,
-        minutes: Math.max(5, Math.round(minutes)),
+        lifts, effort,
+        minutes: Math.max(1, Math.round(minutes)),
         intensity,
         met,
-        kcal: Math.max(15, Math.round(kcal)),
-        time: getTimeStr(),
+        kcal: Math.max(0, Math.round(kcal)),
+        time: effort && selectedDay.strengthDraft ? getTimeStr(new Date(selectedDay.strengthDraft.started)) : getTimeStr(),
       };
       updateDay((day) => ({
         ...day,
+        strengthDraft: effort ? undefined : day.strengthDraft,
         workouts: [entry, ...day.workouts],
       }));
       return entry;
     },
-    [updateDay]
+    [updateDay,selectedDay.strengthDraft]
   );
 
   const restoreWorkout = useCallback(
@@ -311,20 +354,18 @@ export function useFitStore() {
   );
 
   const activateCheatMeal = useCallback(
-    (label = '本周 Refeed 放纵餐') => {
+    (label = '本周 弹性餐') => {
       setState((prev) => {
         const cur = prev.days[selectedDate] ?? emptyDay(selectedDate);
-        const already = cur.cheatUsed;
+        if(flexStatus(prev,selectedDate).blocked)return prev;
         return {
           ...prev,
           days: {
             ...prev.days,
             [selectedDate]: {
               ...cur,
-              cheatUsed: true,
-              meals: already
-                ? cur.meals
-                : [
+              dietLog:undefined, cheatUsed: true,
+              meals: [
                     {
                       id: uid(),
                       name: label,
@@ -339,7 +380,7 @@ export function useFitStore() {
           },
           settings: {
             ...prev.settings,
-            lastCheatDate: selectedDate,
+            lastCheatDate: [prev.settings.lastCheatDate,selectedDate].filter(Boolean).sort().at(-1)??selectedDate,
           },
         };
       });
@@ -356,14 +397,14 @@ export function useFitStore() {
           ...prev.days,
           [selectedDate]: {
             ...cur,
-            cheatUsed: false,
+            dietLog:undefined, cheatUsed: false,
             meals: cur.meals.filter((m) => !m.isCheat),
           },
         },
         settings: {
           ...prev.settings,
           lastCheatDate:
-            prev.settings.lastCheatDate === selectedDate ? null : prev.settings.lastCheatDate,
+            prev.settings.lastCheatDate === selectedDate ? Object.keys(prev.days).filter(k=>k!==selectedDate && prev.days[k].cheatUsed).sort().at(-1)??null : prev.settings.lastCheatDate,
         },
       };
     });
@@ -384,19 +425,39 @@ export function useFitStore() {
         const next = [...filtered, { date, kg: clean }].sort((a, b) =>
           a.date.localeCompare(b.date)
         );
-        return { ...prev, weights: next };
+        const weightKg = next[next.length-1].kg;
+        const ref = calcScienceProfile({...prev.settings,weightKg});
+        if (prev.settings.kcalTarget >= ref.safeKcalMin) return { ...prev, weights: next };
+        const settings = {...prev.settings,kcalTarget:ref.safeKcalMin};
+        return { ...prev, weights:next, settings, activePlan:{...prev.activePlan,mealPlan:menu(settings),
+          updatedAt:getLocalDateStr(), previousReview:undefined} };
       });
     },
     [selectedDate]
   );
 
+  const setupProfile = (patch: Partial<AppSettings>, kg: number) => {
+    const date = getLocalDateStr();
+    setState(prev => {
+      if (patch.profileMode === 'journal') return { ...prev, settings: { ...prev.settings, profileMode: 'journal' } };
+      const settings: AppSettings = { ...prev.settings, ...patch, profileMode: 'guided',
+        fastingEnabled: prev.settings.profileMode === 'guided' && prev.settings.fastingEnabled,
+        startWeight: prev.weights.length ? prev.settings.startWeight || kg : kg };
+      const ref = calcScienceProfile({ ...settings, weightKg: kg });
+      Object.assign(settings, { kcalTarget: ref.recommendedKcal, proteinTarget: ref.proteinTarget, waterTarget: ref.waterBaseline });
+      const weights = prev.weights.at(-1)?.kg === kg ? prev.weights :
+        [...prev.weights.filter(w => w.date !== date), { date, kg }].sort((a,b) => a.date.localeCompare(b.date));
+      return { ...prev, weights, settings, activePlan: { ...makePlan(settings, date), startedOn:prev.activePlan.startedOn??prev.weights[0]?.date??date, history:prev.activePlan.history, maintenanceSince:settings.pace==="maintain"?prev.activePlan.maintenanceSince:undefined, reviewedOn:prev.activePlan.reviewedOn } };
+    });
+  };
+
   const updateSettings = useCallback((patch: Partial<AppSettings>) => {
-    setState((prev) => ({
-      ...prev,
-      settings: { ...prev.settings, ...patch },
-      activePlan: patch.kcalTarget !== undefined && prev.activePlan.previousReview
-        ? { ...prev.activePlan, previousReview: undefined } : prev.activePlan,
-    }));
+    setState(prev => {
+      const settings = { ...prev.settings, ...patch };
+      const rebuild = patch.avoidFoods !== undefined || patch.kcalTarget !== undefined || patch.proteinTarget !== undefined;
+      return { ...prev, settings, activePlan: rebuild ? { ...prev.activePlan, mealPlan: menu(settings),
+        updatedAt: getLocalDateStr(), previousReview: undefined } : prev.activePlan };
+    });
   }, []);
 
   const applyScienceTargets = useCallback(() => {
@@ -426,30 +487,33 @@ export function useFitStore() {
       if (typeof patch.weeklyWorkoutTarget === 'number' && patch.weeklyWorkoutTarget >= 1) {
         nextSettings.weeklyWorkoutTarget = Math.min(7, Math.round(patch.weeklyWorkoutTarget));
       }
-      if (typeof patch.eatStartHour === 'number') {
-        nextSettings.eatStartHour = Math.max(5, Math.min(16, Math.round(patch.eatStartHour)));
-        nextSettings.fastingEnabled = true;
+      if (review && patch.maintenance) nextSettings.pace='maintain';
+      if (patch.scene && Object.hasOwn(scenes, patch.scene)) {
+        nextSettings.scene = patch.scene;
+        return { ...prev, settings: nextSettings, activePlan: { ...makePlan(nextSettings, getLocalDateStr()), history:prev.activePlan.history, startedOn:prev.activePlan.startedOn, maintenanceSince:prev.activePlan.maintenanceSince, reviewedOn: prev.activePlan.reviewedOn } };
       }
-      if (typeof patch.eatEndHour === 'number') {
-        nextSettings.eatEndHour = Math.max(15, Math.min(23, Math.round(patch.eatEndHour)));
-        nextSettings.fastingEnabled = true;
+      const start = patch.eatStartHour, end = patch.eatEndHour;
+      if (start !== undefined && end !== undefined && start >= 0 && end <= 24 && end - start >= 8) {
+        Object.assign(nextSettings, { eatStartHour: start, eatEndHour: end, fastingEnabled: true });
       }
-
       const previousPlan = { ...prev.activePlan };
       delete previousPlan.previousReview;
       const nextPlan: ActivePlan = {
         ...prev.activePlan,
+        history: review ? [...(previousPlan.history??[]),{date:getLocalDateStr(),reason:patch.reason??'阶段调整',kcal:nextSettings.kcalTarget}].slice(-12) : previousPlan.history,
+        maintenanceSince: review && patch.maintenance ? getLocalDateStr() : prev.activePlan.maintenanceSince,
         reviewedOn: review ? getLocalDateStr() : prev.activePlan.reviewedOn,
         previousReview: review ? {
-          plan: previousPlan,
+          plan: previousPlan, pace:prev.settings.pace,
           kcal: patch.kcalTarget === undefined ? undefined : prev.settings.kcalTarget,
         } : undefined,
         title: patch.title ?? prev.activePlan.title,
         citation: patch.citation ?? prev.activePlan.citation,
         updatedAt: getLocalDateStr(),
-        mealPlan: patch.mealPlan ?? prev.activePlan.mealPlan,
+        mealPlan: patch.mealPlan && matches(patch.mealPlan, nextSettings) ? patch.mealPlan :
+          patch.kcalTarget || patch.proteinTarget ? menu(nextSettings) : prev.activePlan.mealPlan,
         waterSchedule: patch.waterSchedule ?? prev.activePlan.waterSchedule,
-        weekSchedule: patch.weekSchedule ?? prev.activePlan.weekSchedule,
+        weekSchedule: patch.weekSchedule ?? (patch.weeklyWorkoutTarget ? schedule(nextSettings) : prev.activePlan.weekSchedule),
       };
 
       return {
@@ -467,22 +531,22 @@ export function useFitStore() {
       return {
         ...prev, activePlan: previous.plan,
         settings: previous.kcal === undefined ? prev.settings : {
-          ...prev.settings, kcalTarget: Math.max(science.safeKcalMin, previous.kcal),
+          ...prev.settings, pace:previous.pace??prev.settings.pace, kcalTarget: Math.max(science.safeKcalMin, previous.kcal),
         },
       };
     });
   }, [science.safeKcalMin]);
 
   const resetForFreshStart = useCallback(() => {
-    const todayStr = getLocalDateStr();
+    try { snapshot(state); } catch { return false; }
     setState((prev) => {
       const curWeight =
         prev.weights.length > 0 ? prev.weights[prev.weights.length - 1].kg : prev.settings.startWeight;
       return {
         ...prev,
         days: {},
-        activePlan: { ...prev.activePlan, reviewedOn: undefined, previousReview: undefined },
-        weights: [{ date: todayStr, kg: curWeight }],
+        activePlan: { ...makePlan(prev.settings,getLocalDateStr()), startedOn:getLocalDateStr() },
+        weights: [],
         settings: {
           ...prev.settings,
           startWeight: curWeight,
@@ -490,46 +554,54 @@ export function useFitStore() {
         },
       };
     });
-    setSelectedDate(todayStr);
-  }, []);
+    pinDate(null);
+    return true;
+  }, [snapshot, state]);
 
-  const exportJson = useCallback(() => {
-    const now = new Date().toISOString();
-    const nextState: FitState = {
-      ...state,
-      settings: { ...state.settings, lastBackupAt: now },
-    };
-    setState(nextState);
-    return JSON.stringify(nextState, null, 2);
-  }, [state]);
-
-  const importJson = useCallback((raw: string): boolean => {
+  const exportJson = () => backupJson(state);
+  const importJson = (raw: string) => {
     try {
-      const parsed = JSON.parse(raw) as FitState;
-      if (!parsed || typeof parsed !== 'object' || !parsed.settings) return false;
-      setState({
-        version: 3,
-        days: parsed.days ?? {},
-        weights: Array.isArray(parsed.weights) ? parsed.weights : [],
-        presets: Array.isArray(parsed.presets) ? parsed.presets : DEFAULT_PRESETS,
-        settings: { ...DEFAULT_SETTINGS, ...parsed.settings },
-        activePlan: parsed.activePlan ?? DEFAULT_ACTIVE_PLAN,
-      });
+      const restored = prepareRestore(raw, state.settings, createInitialState(), getLocalDateStr());
+      const s = restored.settings;
+      if (s.profileMode === 'guided') {
+        const weightKg = restored.weights.at(-1)?.kg ?? s.startWeight;
+        const ref = calcScienceProfile({...s,weightKg});
+        if (!Number.isInteger(s.age) || s.age<18 || s.age>64 || s.heightCm<120 || s.heightCm>230 ||
+          !['male','female'].includes(s.sex) || ![1.2,1.375,1.55,1.725].includes(s.activityFactor) ||
+          !s.scene || !Object.hasOwn(scenes,s.scene) || s.targetWeight < 18.5*(s.heightCm/100)**2 ||
+          s.kcalTarget<ref.safeKcalMin || s.kcalTarget>ref.tdee+500 || s.proteinTarget<30 || s.proteinTarget>250 ||
+          s.waterTarget<1200 || s.waterTarget>3500 || s.weeklyWorkoutTarget<1 || s.weeklyWorkoutTarget>7)
+          s.profileMode = undefined;
+      }
+      snapshot(state);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(restored));
+      setState(restored);
+      setSelectedDate(getLocalDateStr());
       return true;
-    } catch {
-      return false;
-    }
-  }, []);
+    } catch { return false; }
+  };
+
+  const editMeal = (entry: MealEntry) => updateDay(day => ({
+    ...day, meals: day.meals.map(m => m.id === entry.id ? entry : m),
+  }), selectedDate, !!entry.demo);
+  const editWorkout = (entry: WorkoutEntry) => updateDay(day => ({
+    ...day, workouts: day.workouts.map(w => w.id === entry.id ? entry : w),
+  }));
+  const setFeeling = (feeling: DayRecord['feeling']) => updateDay(day => ({
+    ...day, feeling,
+    hungerHour: feeling==='很饿' && day.date===liveDate ? clock.getHours() : undefined,
+  }));
 
   const summary = useMemo(() => {
-    const kcalIn = today.meals.reduce((s, m) => s + (m.isCheat ? 0 : m.kcal), 0);
-    const protein = Math.round(today.meals.reduce((s, m) => s + m.protein, 0) * 10) / 10;
+    const recorded=today.meals.filter(m=>!m.demo && !m.isCheat);
+    const kcalIn = recorded.reduce((s, m) => s + m.kcal, 0);
+    const protein = Math.round(recorded.reduce((s, m) => s + m.protein, 0) * 10) / 10;
     const waterMl = today.waterLogs.reduce((s, w) => s + w.effectiveMl, 0);
     const workoutKcal = today.workouts.reduce((s, w) => s + w.kcal, 0);
     const workoutMin = today.workouts.reduce((s, w) => s + w.minutes, 0);
     const stepsKcal = calcStepsKcal(today.steps, latestWeight);
-    const activeBurn = workoutKcal + stepsKcal;
-    const totalBurnEst = science.bmr + Math.round(science.bmr * 0.2) + activeBurn;
+    const activeBurn = Math.max(workoutKcal, stepsKcal);
+    const totalBurnEst = science.tdee;
     const netDeficit = kcalIn > 0 ? totalBurnEst - kcalIn : 0;
     const remainingKcal = state.settings.kcalTarget - kcalIn;
 
@@ -545,43 +617,9 @@ export function useFitStore() {
       netDeficit,
       remainingKcal,
     };
-  }, [today, state.settings.kcalTarget, latestWeight, science.bmr]);
+  }, [today, state.settings.kcalTarget, latestWeight, science.tdee]);
 
-  const cheatStatus = useMemo(() => {
-    const cycle = state.settings.cheatCycleDays || 7;
-    const todayStr = selectedDate;
-    const lastCheat = state.settings.lastCheatDate;
-    let stamps = 0;
-
-    if (today.cheatUsed) {
-      return { stamps: cycle, cycle, unlocked: false, activeToday: true, daysLeft: cycle };
-    }
-
-    if (lastCheat && lastCheat < todayStr) {
-      const elapsed = diffDays(lastCheat, todayStr);
-      stamps = Math.min(cycle, Math.max(0, elapsed));
-    } else {
-      const allDates = Object.keys(state.days).sort();
-      const recent = allDates.filter((d) => {
-        const diff = diffDays(d, todayStr);
-        if (diff < 0 || diff >= cycle) return false;
-        const rec = state.days[d];
-        const k = rec.meals.reduce((s, m) => s + m.kcal, 0);
-        return (k > 0 && k <= state.settings.kcalTarget + 100) || rec.workouts.length > 0;
-      });
-      stamps = Math.min(cycle, recent.length);
-    }
-
-    const daysLeft = Math.max(0, cycle - stamps);
-    return { stamps, cycle, unlocked: stamps >= cycle, activeToday: false, daysLeft };
-  }, [
-    state.days,
-    state.settings.cheatCycleDays,
-    state.settings.kcalTarget,
-    state.settings.lastCheatDate,
-    selectedDate,
-    today.cheatUsed,
-  ]);
+  const cheatStatus=useMemo(()=>flexStatus(state,selectedDate),[state,selectedDate]);
 
   const weeklyStats = useMemo(() => {
     const list: DayRecord[] = [];
@@ -597,38 +635,39 @@ export function useFitStore() {
       (d) => d.waterLogs.reduce((s, w) => s + w.effectiveMl, 0) >= state.settings.waterTarget
     ).length;
     const proteinHitDays = list.filter(
-      (d) => d.meals.reduce((s, m) => s + m.protein, 0) >= state.settings.proteinTarget
+      (d) => !d.cheatUsed && !d.brief && d.dietLog!=='漏记' && d.meals.filter(m=>!m.demo&&!m.isCheat).reduce((s, m) => s + m.protein, 0) >= state.settings.proteinTarget
     ).length;
-    const loggedKcalDays = list.filter((d) => d.meals.some((m) => !m.isCheat && m.kcal > 0));
+    const loggedKcalDays = list.filter(d=> !d.cheatUsed && !d.brief && d.dietLog!=='漏记').map(d => d.meals.filter(m=>!m.isCheat && !m.demo && m.kcal>0))
+      .filter(meals=>!meals.some(m=>m.parts?.some(p=>p.uncertain)) && eatingWindows(meals)>=2);
     const avgKcal =
       loggedKcalDays.length > 0
         ? Math.round(
             loggedKcalDays.reduce(
-              (sum, d) => sum + d.meals.reduce((s, m) => s + (m.isCheat ? 0 : m.kcal), 0),
+              (sum, meals) => sum + meals.reduce((s, m) => s + m.kcal, 0),
               0
             ) / loggedKcalDays.length
           )
-        : 0;
+        : null;
     return { list, workoutDays, waterHitDays, proteinHitDays, avgKcal };
   }, [selectedDate, state.days, state.settings.proteinTarget, state.settings.waterTarget]);
 
   const needsBackup = useMemo(() => {
     const hasData = Object.keys(state.days).length > 0;
-    if (!hasData) return false;
-    if (!state.settings.lastBackupAt) return Object.keys(state.days).length >= 3;
-    const days = (Date.now() - new Date(state.settings.lastBackupAt).getTime()) / 86400000;
+    if (!hasData && !state.weights.length) return false;
+    if (!state.settings.lastBackupAt) return new Set([
+      ...Object.keys(state.days), ...state.weights.map(w=>w.date),
+    ]).size >= 3;
+    const days = (clock.getTime() - new Date(state.settings.lastBackupAt).getTime()) / 86400000;
     return days >= 7;
-  }, [state.days, state.settings.lastBackupAt]);
+  }, [clock, state.days, state.weights, state.settings.lastBackupAt]);
 
   const getTodayMarkdownRow = useCallback(() => {
     const mmdd = selectedDate.slice(5);
     const wEntry = state.weights.find((w) => w.date === selectedDate);
     const weightStr = wEntry ? `${wEntry.kg}` : '—';
-    const mealText = today.cheatUsed
-      ? 'Refeed 放纵餐 ✨'
-      : today.meals.length > 0
-        ? `~${summary.kcalIn} kcal（${today.meals.map((m) => m.name).slice(0, 4).join(' / ')}）`
-        : '—';
+    const names=today.meals.filter(m=>!m.demo&&!m.isCheat).slice(0,4).map(m=>m.name.replace(/[|\r\n]/g,' '));
+    if(today.brief)names.push('简记 · '+today.brief.label);
+    const mealText=names.join(' / ')||'—';
     const actParts: string[] = [];
     if (today.steps > 0) actParts.push(`${today.steps} 步`);
     if (today.workouts.length > 0) {
@@ -637,13 +676,14 @@ export function useFitStore() {
       );
     }
     const actStr = actParts.length > 0 ? actParts.join(' + ') : '—';
-    const note = `蛋白 ${summary.protein}g · 喝水 ${summary.waterMl}ml · 缺口 ${summary.netDeficit}`;
+    const note = intakeText(today,summary)+' · 喝水 '+summary.waterMl+' ml';
     return `| ${mmdd} | ${weightStr} | ${mealText} | ${actStr} | ${note} |`;
   }, [selectedDate, state.weights, summary, today]);
 
   return {
     state,
-    selectedDate,
+    selectedDate, liveDate, hour:clock.getHours(),
+    holdSelectedDate: () => pinDate(selectedDate),
     setSelectedDate,
     today,
     latestWeight,
@@ -653,13 +693,15 @@ export function useFitStore() {
     weeklyStats,
     needsBackup,
     addMeal,
-    restoreMeal,
+    undoMealChange,
     removeMeal,
     addWater,
     undoLastWater,
     setSteps,
     addWorkout,
     restoreWorkout,
+    undoWorkout: (entry:WorkoutEntry)=>updateDay(day=>undoWorkoutSave(day,entry.id,
+      entry.effort ? selectedDay.strengthDraft : undefined)),
     removeWorkout,
     activateCheatMeal,
     cancelCheatMeal,
@@ -669,7 +711,14 @@ export function useFitStore() {
     applyScienceTargets,
     applyPlanPatch,
     undoReview,
+    rateMeal:(id:string,fullness:MealEntry['fullness'])=>updateDay(day=>({
+      ...day, meals:day.meals.map(m=>m.id===id?{...m,fullness}:m)
+    }),selectedDate,true),
+    checkIn:(patch:Partial<import('../types').CheckIn>)=>updateDay(day=>({...day,...patch})),
+    setStrengthDraft: (strengthDraft?:DayRecord['strengthDraft']) => updateDay(day => ({ ...day, strengthDraft })),
+    setupProfile, setJournal: (journal: string) => updateDay(day => ({ ...day, journal })),
     resetForFreshStart,
+    recovery, saveError, editMeal, editWorkout, setFeeling,
     exportJson,
     importJson,
     getTodayMarkdownRow,

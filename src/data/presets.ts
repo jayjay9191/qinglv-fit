@@ -129,8 +129,8 @@ export const DRINK_META: Record<
   { label: string; factor: number; defaultMl: number; color: string }
 > = {
   water: { label: '白开水', factor: 1.0, defaultMl: 250, color: '#38BDF8' },
-  tea: { label: '无糖茶', factor: 0.95, defaultMl: 300, color: '#34D399' },
-  coffee: { label: '黑咖啡', factor: 0.85, defaultMl: 250, color: '#D6A46F' },
+  tea: { label: '无糖茶', factor: 1, defaultMl: 300, color: '#34D399' },
+  coffee: { label: '黑咖啡', factor: 1, defaultMl: 250, color: '#D6A46F' },
 };
 
 export interface ExerciseItem {
@@ -168,10 +168,10 @@ export const WORKOUT_MODES: Record<
     short: '户外',
     defaultMet: 7.0,
     exercises: [
-      { name: '操场慢跑', met: 7.5, focus: 'Zone2 燃脂' },
+      { name: '操场慢跑', met: 7.5, focus: '持续有氧' },
       { name: '间歇冲刺跑', met: 10.0, focus: 'VO2max' },
       { name: '快走', met: 4.3, focus: '低冲击有氧' },
-      { name: '跳绳', met: 9.8, focus: '高效燃脂' },
+      { name: '跳绳', met: 9.8, focus: '心肺耐力' },
       { name: '骑行', met: 6.8, focus: '护膝耐力' },
       { name: '爬楼/爬坡', met: 8.0, focus: '臀腿心肺' },
       { name: '单杠引体', met: 6.0, focus: '背部拉力' },
@@ -186,7 +186,7 @@ export const WORKOUT_MODES: Record<
       { name: '推日·胸肩三头', met: 5.8, focus: '上肢推力' },
       { name: '拉日·背二头', met: 5.8, focus: '上肢拉力' },
       { name: '腿臀分化', met: 6.5, focus: '大肌群代谢' },
-      { name: '爬坡机 12°', met: 7.5, focus: '黄金燃脂' },
+      { name: '爬坡机 12°', met: 7.5, focus: '坡度步行' },
       { name: '椭圆机', met: 5.5, focus: '大体重护膝' },
       { name: '划船机', met: 7.0, focus: '全身有氧' },
       { name: '硬拉/深蹲', met: 6.8, focus: '复合力量' },
@@ -235,7 +235,7 @@ export const WORKOUT_COMBO_TEMPLATES: ComboTemplate[] = [
   },
   {
     id: 't4',
-    label: '宿舍20m燃脂',
+    label: '宿舍20m有氧',
     modes: ['home'],
     tags: ['HIIT 燃脂操', '泡沫轴拉伸'],
     minutes: 25,
@@ -245,33 +245,16 @@ export const WORKOUT_COMBO_TEMPLATES: ComboTemplate[] = [
 ];
 
 export const PITFALL_TIPS: Array<{ ok: boolean; badge: string; text: string }> = [
-  { ok: true, badge: '控 GI', text: '进食顺序：先蔬菜 → 再肉蛋 → 最后主食' },
-  { ok: true, badge: '饱腹 20m', text: '餐前先喝 300ml 水，细嚼慢咽防过量' },
-  { ok: true, badge: 'TEF 产热', text: '蛋白优先：鸡胸/瘦牛/鸡蛋食物热效应最高' },
-  { ok: true, badge: '麻辣烫', text: '选清汤底，麻酱减半，多拿绿叶菜+豆制品' },
-  { ok: false, badge: '隐形油', text: '盖浇饭/黄焖鸡少淋汤汁，米饭主动留一半' },
-  { ok: false, badge: '液体糖', text: '奶茶果汁换冰美式/无糖茶，省下 300+ kcal' },
-  { ok: true, badge: '便利店', text: '黄金组合：即食鸡胸 + 卤蛋 + 玉米/烤红薯' },
-  { ok: true, badge: 'Refeed', text: '每周 1 顿放纵餐稳瘦素，次日多喝水归位' },
+  { ok: true, badge: '在家', text: '多人分菜时，只记录自己吃的那份。' },
+  { ok: true, badge: '外食', text: '汤汁、酱料和饮品可以分开估算。' },
+  { ok: true, badge: '份量', text: '米饭按熟重记，别和生米的重量混用。' },
+  { ok: true, badge: '常吃', text: '复用上次的餐食，改一下今天的份量。' },
 ];
 
-export function translateRemainingKcal(remaining: number, isCheat: boolean): string {
-  if (isCheat) return 'Refeed 稳瘦素模式 · 多喝水，明天归位';
-  if (remaining >= 900) return '≈ 两顿清淡正餐 + 1 份高蛋白加餐';
-  if (remaining >= 550) return '≈ 1 顿食堂半饭两荤一素';
-  if (remaining >= 360) return '≈ 1 盒轻食或清汤麻辣烫';
-  if (remaining >= 180) return '≈ 1 块鸡胸肉 + 1 颗卤蛋';
-  if (remaining >= 60) return '≈ 1 颗卤蛋或 1 杯无糖酸奶';
-  if (remaining >= 0) return '今日热量预算精准收官';
-  const over = Math.abs(remaining);
-  const walkMin = Math.max(10, Math.round(over / 5.5));
-  return `超预算 ${over} kcal · 约需快走 ${walkMin} 分钟`;
-}
-
 export function getTimeAtmosphere(hour: number): { greeting: string; hint: string } {
-  if (hour < 10) return { greeting: '早安', hint: '先补水激活代谢' };
-  if (hour < 14) return { greeting: '午间', hint: '先菜后肉留半饭' };
-  if (hour < 18) return { greeting: '下午', hint: '补水防假性饥饿' };
-  if (hour < 21) return { greeting: '晚间', hint: '补蛋白，控精碳' };
-  return { greeting: '夜静', hint: '停口喝水早点睡' };
+  if (hour < 10) return { greeting: '早安', hint: '今天慢慢来' };
+  if (hour < 14) return { greeting: '午间', hint: '好好享用午餐' };
+  if (hour < 18) return { greeting: '下午', hint: '忙里也歇一会' };
+  if (hour < 21) return { greeting: '晚间', hint: '记下今天的感受' };
+  return { greeting: '夜静', hint: '给自己留点休息时间' };
 }

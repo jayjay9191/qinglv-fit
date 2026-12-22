@@ -68,7 +68,7 @@ export function CoachAvatar({
       >
         <img
           src="./coach-avatar.webp?v=2"
-          alt="铁律 AI 私教"
+          alt="轻律 AI 私教"
           draggable={false}
           className="animate-coach-breathe h-full w-full object-cover object-top"
         />

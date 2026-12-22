@@ -1,3 +1,8 @@
+import { getTimeStr } from '../store/useFitStore';
+import { customNutrition } from '../utils/diary';
+import { BriefEntry,MenuPicker } from './MealShortcuts';
+import type {BriefMeal} from '../types';
+import { BottomSheet } from './BottomSheet';
 import type { mealMemory } from '../utils/mealMemory';
 import { useMemo, useState } from 'react';
 import { AlertTriangle, Camera, Check, Copy, Plus, Search, ShieldCheck, X } from 'lucide-react';
@@ -12,6 +17,11 @@ const FOODS = foodsRaw as CompactFood[];
 const OBSCURE_PATTERN = /（标[一二三四五六]|代表值|均值|标准粉|特一粉|特二粉/;
 
 interface MealSheetProps {
+  date: string;
+  isToday: boolean;
+  brief?:BriefMeal;
+  needProtein:boolean;
+  saveBrief:(value?:BriefMeal)=>void;
   memory: ReturnType<typeof mealMemory>;
   open: boolean;
   presets: QuickMealPreset[];
@@ -20,7 +30,7 @@ interface MealSheetProps {
   soundEnabled: boolean;
   onClose: () => void;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
-  onLogMeal: (meal: Omit<MealEntry, 'id' | 'time'>) => void;
+  onLogMeal: (meal: Omit<MealEntry, 'id'>) => void;
   onAddPreset: (preset: Omit<QuickMealPreset, 'id'>) => void;
 }
 
@@ -33,7 +43,7 @@ const CAT_LABELS: Array<{ key: PresetCategory | 'all'; label: string }> = [
   { key: 'breakfast', label: '早餐' },
 ];
 
-export function MealSheet({
+export function MealSheet({date,isToday,brief,saveBrief,needProtein,
   open,
   presets,
   recentMeals,
@@ -52,6 +62,7 @@ export function MealSheet({
   const [pickedPreset, setPickedPreset] = useState<QuickMealPreset | null>(null);
   const [grams, setGrams] = useState(150);
 
+  const [time,setTime] = useState(()=>getTimeStr());
   const [showCustom, setShowCustom] = useState(false);
   const [cName, setCName] = useState('');
   const [cGrams, setCGrams] = useState('250');
@@ -68,53 +79,47 @@ export function MealSheet({
     const q = query.trim().toLowerCase();
     if (!q) return CURATED_STAPLES;
 
+    // Prefer familiar foods and direct names over ingredient mentions and aliases.
     const seen = new Set<string>();
-    const hits: CompactFood[] = [];
-
-    for (const f of CURATED_STAPLES) {
-      if (f[0].toLowerCase().includes(q)) {
-        seen.add(f[0]);
-        hits.push(f);
-      }
+    const hits: {food:CompactFood; rank:number}[] = [];
+    for (const food of [...CURATED_STAPLES,...FOODS]) {
+      const name=food[0].toLowerCase();
+      const base=name.split(/[（［(]/)[0];
+      if (seen.has(name)) continue;
+      const rank=name===q ? 0 : CURATED_STAPLES.includes(food) && name.includes(q) ? 0.5 :
+        base===q ? 1 :
+        base.startsWith(q) ? 2 : base.includes(q) ? 3 : name.includes(q) ? 4 :
+        food[5]?.toLowerCase().includes(q) ? 5 : -1;
+      if (rank<0) continue;
+      seen.add(name);
+      const common = /（代表值|（煮）|（蒸）/.test(name);
+      hits.push({food,rank:rank+(common ? -0.2 : OBSCURE_PATTERN.test(name)?0.5:0)});
     }
-
-    for (let i = 0; i < FOODS.length && hits.length < 14; i++) {
-      const f = FOODS[i];
-      if (OBSCURE_PATTERN.test(f[0])) continue;
-      if (f[0].toLowerCase().includes(q) || (f[5] && f[5].toLowerCase().includes(q))) {
-        const baseName = f[0].replace(/（.*?）/g, '');
-        if (seen.has(baseName)) continue;
-        seen.add(baseName);
-        hits.push(f);
-      }
+    const first: CompactFood[] = [], variants: CompactFood[] = [];
+    const counts=new Map<string,number>();
+    for (const {food} of hits.sort((a,b)=>a.rank-b.rank)) {
+      const base=food[0].split(/[（［(]/)[0];
+      const count=counts.get(base) ?? 0;
+      (count<2 ? first : variants).push(food);
+      counts.set(base,count+1);
     }
-
-    if (hits.length === 0) {
-      for (let i = 0; i < FOODS.length && hits.length < 10; i++) {
-        const f = FOODS[i];
-        if (f[0].toLowerCase().includes(q) || (f[5] && f[5].toLowerCase().includes(q))) {
-          hits.push(f);
-        }
-      }
-    }
-    return hits;
+    return [...first,...variants].slice(0,14);
   }, [query]);
 
   if (!open) return null;
 
   const quickLog = (name: string, kcal: number, protein: number, carb?: number, fat?: number, parts?: MealEntry['parts'], demo?: boolean) => {
-    onLogMeal({ name, kcal, protein, carb, fat, parts, demo });
+    onLogMeal({ name, kcal, protein, carb, fat, parts, demo, time });
     playSuccess(soundEnabled);
     triggerHaptic(10);
     onClose();
   };
 
+  const nutrition = customNutrition(cGrams,cKcal,cProtein);
   const submitCustom = () => {
-    const kcal = Math.max(0, Math.round(Number(cKcal) || 0));
-    const protein = Math.max(0, Math.round((Number(cProtein) || 0) * 10) / 10);
-    const g = Math.max(10, Math.round(Number(cGrams) || 200));
+    if (typeof nutrition === 'string') return;
+    const {grams:g,kcal,protein} = nutrition;
     const name = cName.trim() || '自定义餐食';
-    if (kcal <= 0) return;
     if (saveAsPreset) {
       onAddPreset({
         name,
@@ -136,7 +141,7 @@ export function MealSheet({
 
   const confirmPresetLog = () => {
     if (!pickedPreset) return;
-    const baseG = Math.max(10, pickedPreset.grams || 100);
+    const baseG = Math.max(1, pickedPreset.grams || 100);
     const ratio = grams / baseG;
     const kcal = Math.round(pickedPreset.kcal * ratio);
     const protein = Math.round(pickedPreset.protein * ratio * 10) / 10;
@@ -161,26 +166,16 @@ export function MealSheet({
   };
 
   return (
-    <div
-      className="animate-fade-in fixed inset-0 z-50 flex items-end justify-center bg-black/30 backdrop-blur-[3px]"
-      onClick={onClose}
-    >
-      <div
-        className="animate-sheet-up pb-safe flex max-h-[84vh] w-full max-w-[430px] flex-col rounded-t-[28px] border-t border-black/[0.06] bg-white shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="pt-2.5 pb-1">
-          <div className="mx-auto h-1 w-10 rounded-full bg-black/10" />
-        </div>
-
+    <BottomSheet label="记餐" onClose={onClose}>
         <div className="flex items-center justify-between px-4 pb-3 pt-1">
-          <div className="flex rounded-full bg-[#F3F4F7] p-1">
+          <div className="fit-segments">
+            <span aria-hidden style={{transform: 'translateX('+ ['photo', 'quick', 'search', 'tips'].indexOf(tab)*100 +'%)'}}/>
             {(
               [
                 ['photo', '拍照'],
                 ['quick', '常吃'],
-                ['search', '搜单品'],
-                ['tips', '避坑'],
+                ['search', '搜索'],
+                ['tips', '选餐'],
               ] as Array<[SheetTab, string]>
             ).map(([k, label]) => (
               <button
@@ -188,13 +183,13 @@ export function MealSheet({
                 type="button"
                 onClick={() => {
                   playTick(soundEnabled);
+                  if (k===tab) return;
                   setTab(k);
                   setPickedFood(null);
                   setPickedPreset(null);
                 }}
-                className={`flex items-center gap-1 rounded-full px-3 py-2 text-xs font-semibold transition-colors ${
-                  tab === k ? 'bg-white text-[#111318] shadow-xs' : 'text-[#6B7280]'
-                }`}
+                aria-pressed={tab===k}
+                className="relative flex h-9 items-center justify-center gap-1 text-xs font-semibold text-slate-500 aria-pressed:text-emerald-800"
               >
                 {k === 'photo' && <Camera className="h-3 w-3 text-[#10B981]" />}
                 <span>{label}</span>
@@ -212,8 +207,14 @@ export function MealSheet({
           </button>
         </div>
 
-        <div className="no-scrollbar flex-1 overflow-y-auto px-4 pb-4">
-          {tab === 'photo' && (
+        <div className="mb-2 flex shrink-0 items-center justify-between px-5 text-xs text-slate-600">
+          <span>{isToday ? '今天' : '补记 '+date.slice(5).replace('-','/')} · 用餐时间</span>
+          <input aria-label="用餐时间" type="time" value={time}
+            onChange={e=>{if(e.target.value)setTime(e.target.value)}}
+            className="min-h-10 rounded-xl bg-slate-100 px-3 font-medium text-slate-900" />
+        </div>
+        <div hidden={tab!=='photo'} className="fit-content no-scrollbar flex-1 overflow-y-auto overscroll-contain px-4 pb-4">
+            <BriefEntry value={brief} save={v=>{saveBrief(v);onClose()}}/>
             <PhotoMealPanel
               settings={settings}
               soundEnabled={soundEnabled}
@@ -221,8 +222,8 @@ export function MealSheet({
               memory={memory}
               onConfirmMeal={(m) => quickLog(m.name, m.kcal, m.protein, m.carb, m.fat, m.parts, m.demo)}
             />
-          )}
-
+        </div>
+        <div hidden={tab==='photo'} key={tab} className="fit-content no-scrollbar flex-1 overflow-y-auto overscroll-contain px-4 pb-4">
           {tab === 'quick' && (
             <div>
               {pickedPreset ? (
@@ -259,7 +260,7 @@ export function MealSheet({
                       { mult: 1, label: '1 份标准' },
                       { mult: 1.5, label: '1.5 份' },
                     ].map((opt) => {
-                      const targetG = Math.max(10, Math.round((pickedPreset.grams * opt.mult) / 10) * 10);
+                      const targetG = Math.max(1, Math.round(pickedPreset.grams * opt.mult));
                       const active = grams === targetG;
                       return (
                         <button
@@ -282,7 +283,7 @@ export function MealSheet({
 
                   <TactileRuler
                     value={grams}
-                    min={10}
+                    min={1}
                     max={Math.max(600, pickedPreset.grams * 2)}
                     step={10}
                     unit="g"
@@ -355,30 +356,33 @@ export function MealSheet({
                         onChange={(e) => setCName(e.target.value)}
                         className="w-full rounded-xl border border-black/[0.08] bg-white px-3 py-2 text-sm text-[#111318] placeholder-[#9CA3AF] outline-none focus:border-[#10B981]"
                       />
+                      <div className="grid grid-cols-3 gap-2 text-xs text-slate-600">
+                        <span>总重量 g</span><span>总热量 kcal</span><span>蛋白质 g</span>
+                      </div>
                       <div className="grid grid-cols-3 gap-2">
                         <input
                           type="number"
                           inputMode="numeric"
-                          placeholder="克数 g"
+                          aria-label="总重量 g" placeholder="克数 g"
                           value={cGrams}
                           onChange={(e) => setCGrams(e.target.value)}
-                          className="mono rounded-xl border border-black/[0.08] bg-white px-2.5 py-2 text-sm text-[#111318] outline-none focus:border-[#10B981]"
+                          className="mono min-w-0 rounded-xl border border-black/[0.08] bg-white px-2.5 py-2 text-sm text-[#111318] outline-none focus:border-[#10B981]"
                         />
                         <input
                           type="number"
                           inputMode="numeric"
-                          placeholder="热量 kcal"
+                          aria-label="总热量 kcal" placeholder="热量 kcal"
                           value={cKcal}
                           onChange={(e) => setCKcal(e.target.value)}
-                          className="mono rounded-xl border border-black/[0.08] bg-white px-2.5 py-2 text-sm text-[#111318] outline-none focus:border-[#10B981]"
+                          className="mono min-w-0 rounded-xl border border-black/[0.08] bg-white px-2.5 py-2 text-sm text-[#111318] outline-none focus:border-[#10B981]"
                         />
                         <input
                           type="number"
                           inputMode="decimal"
-                          placeholder="蛋白 g"
+                          aria-label="蛋白质 g" placeholder="蛋白 g"
                           value={cProtein}
                           onChange={(e) => setCProtein(e.target.value)}
-                          className="mono rounded-xl border border-black/[0.08] bg-white px-2.5 py-2 text-sm text-[#111318] outline-none focus:border-[#10B981]"
+                          className="mono min-w-0 rounded-xl border border-black/[0.08] bg-white px-2.5 py-2 text-sm text-[#111318] outline-none focus:border-[#10B981]"
                         />
                       </div>
                       <div className="flex items-center justify-between pt-0.5">
@@ -393,12 +397,16 @@ export function MealSheet({
                         </label>
                         <button
                           type="button"
+                          disabled={typeof nutrition==='string'}
                           onClick={submitCustom}
-                          className="tactile rounded-full bg-[#10B981] px-4 py-1.5 text-xs font-semibold text-white"
+                          className="tactile min-h-10 rounded-full bg-emerald-700 px-4 py-1.5 text-xs font-semibold text-white disabled:opacity-40"
                         >
                           入账
                         </button>
                       </div>
+                      <p role="status" className="text-xs text-slate-600">
+                        {typeof nutrition==='string' ? nutrition : '整份约 '+nutrition.kcal+' kcal · 每 100g 约 '+Math.round(nutrition.kcal*100/nutrition.grams)+' kcal'}
+                      </p>
                     </div>
                   )}
 
@@ -534,10 +542,9 @@ export function MealSheet({
                   <div className="relative mb-2.5">
                     <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#9CA3AF]" />
                     <input
-                      type="text"
-                      value={query}
+                      type="search" aria-label="搜索食物" value={query}
                       onChange={(e) => setQuery(e.target.value)}
-                      placeholder="搜常见食材（已自动去杂）"
+                      placeholder="搜食材，如米饭、鸡蛋"
                       className="w-full rounded-2xl border border-black/[0.08] bg-[#F5F6F9] py-2.5 pr-3 pl-10 text-sm text-[#111318] placeholder-[#9CA3AF] outline-none focus:bg-white focus:border-[#10B981]"
                     />
                   </div>
@@ -563,13 +570,17 @@ export function MealSheet({
                           </div>
                         </div>
                         <span className="mono shrink-0 rounded-full bg-[#ECFDF5] px-2.5 py-1 text-xs font-semibold text-[#059669]">
-                          {f[1]} /100g
+                          {f[1]} kcal / 100g
                         </span>
                       </button>
                     ))}
                     {searchResults.length === 0 && (
                       <div className="py-8 text-center text-xs text-[#6B7280]">
-                        没搜到，可切回「常吃 → 自填」直接记
+                        <p>没找到匹配的食物</p>
+                        <button type="button" className="tactile mt-3 max-w-full truncate rounded-full bg-emerald-50 px-4 py-3 font-semibold text-emerald-800"
+                          onClick={()=>{setTab('quick');setPickedPreset(null);setShowCustom(true);if(!cName.trim())setCName(query.trim())}}>
+                          {cName.trim() ? '继续自填' : '自填「'+query.trim()+'」'}
+                        </button>
                       </div>
                     )}
                   </div>
@@ -580,6 +591,10 @@ export function MealSheet({
 
           {tab === 'tips' && (
             <div className="grid grid-cols-1 gap-2 py-1">
+              <MenuPicker settings={settings} needProtein={needProtein}/>
+              <details>
+              <summary className="cursor-pointer px-2 py-3 text-xs font-semibold text-slate-600">食堂与外卖小贴士</summary>
+              <div className="grid gap-2">
               {PITFALL_TIPS.map((tip, idx) => (
                 <div
                   key={idx}
@@ -600,10 +615,11 @@ export function MealSheet({
                   <span className="font-medium">{tip.text}</span>
                 </div>
               ))}
+              </div>
+              </details>
             </div>
           )}
         </div>
-      </div>
-    </div>
+    </BottomSheet>
   );
 }

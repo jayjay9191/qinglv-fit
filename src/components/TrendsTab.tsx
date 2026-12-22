@@ -1,4 +1,10 @@
-import { useMemo, useState } from 'react';
+import { createInitialState } from '../store/useFitStore';
+import { backupPreview } from '../utils/backup';
+import { BottomSheet } from './BottomSheet';
+import { monthChart } from '../utils/monthChart';
+import { FastingPill } from './FastingPill';
+import { goalBounds } from '../utils/science';
+import { useMemo, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -13,45 +19,40 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import type { AppSettings, DayRecord, WeightEntry } from '../types';
-import { calcAdaptiveExpenditure, type ScienceProfile } from '../utils/science';
+import type { PlanReview } from '../utils/adaptiveCoach';
+import type { AppSettings, WeightEntry } from '../types';
+import { weightTrend, type ScienceProfile } from '../utils/science';
 import { playSuccess, playTick } from '../utils/sound';
 import { TactileRuler } from './TactileRuler';
 
+import { WeekReview } from './WeekReview';
+
 interface TrendsTabProps {
+  liveDate: string;
+  selectedDate: string;
+  onDay: (date:string)=>void;
   weights: WeightEntry[];
-  days: Record<string, DayRecord>;
   settings: AppSettings;
   science: ScienceProfile;
-  weeklyStats: {
-    workoutDays: number;
-    waterHitDays: number;
-    proteinHitDays: number;
-    avgKcal: number;
-  };
   needsBackup: boolean;
-  onLogWeight: (kg: number) => void;
+  onLogWeight: (kg: number, date:string) => void;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onApplyScienceTargets: () => void;
   onExportJson: () => string;
   onImportJson: (raw: string) => boolean;
   onCopyMarkdownRow: () => string;
-  onResetForFreshStart: () => void;
+  onResetForFreshStart: () => boolean;
+  recovery: { date: string; json: string } | null;
+  review: PlanReview;
+  onProfile: () => void;
+  onReview: () => void;
 }
 
-const ACTIVITY_OPTIONS = [
-  { val: 1.2, label: '久坐' },
-  { val: 1.375, label: '轻动' },
-  { val: 1.55, label: '中等' },
-  { val: 1.725, label: '高活' },
-];
-
-export function TrendsTab({
+export function TrendsTab({ liveDate, selectedDate, onDay, onProfile,
   weights,
-  days,
   settings,
   science,
-  weeklyStats,
+
   needsBackup,
   onLogWeight,
   onUpdateSettings,
@@ -59,13 +60,26 @@ export function TrendsTab({
   onExportJson,
   onImportJson,
   onCopyMarkdownRow,
-  onResetForFreshStart,
+  onResetForFreshStart, recovery, review, onReview,
 }: TrendsTabProps) {
+
   const latestWeight = weights.length > 0 ? weights[weights.length - 1].kg : settings.startWeight;
-  const [weightSheetOpen, setWeightSheetOpen] = useState(false);
+  const [weightDate, setWeightDate] = useState<string | null>(null);
+  const targetDate = weightDate ?? selectedDate;
+  const savedWeight = weights.find(w=>w.date===targetDate);
   const [draftWeight, setDraftWeight] = useState(latestWeight);
   const [importOpen, setImportOpen] = useState(false);
   const [importText, setImportText] = useState('');
+  const [fileName, setFileName] = useState('');
+  const fileRead = useRef(0);
+  const preview = useMemo(()=>importOpen ? backupPreview(importText,settings,createInitialState(),liveDate) : null,
+    [importOpen,importText,settings,liveDate]);
+  function closeImport() {
+    fileRead.current++;
+    setImportOpen(false);
+    setImportText('');
+    setFileName('');
+  }
   const [confirmReset, setConfirmReset] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -88,49 +102,18 @@ export function TrendsTab({
     )
   );
 
-  const adaptive = useMemo(
-    () =>
-      calcAdaptiveExpenditure(
-        weights,
-        days,
-        science.tdee,
-        settings.kcalTarget,
-        science.safeKcalMin
-      ),
-    [weights, days, science.tdee, settings.kcalTarget, science.safeKcalMin]
-  );
+  const adaptive=useMemo(()=>weightTrend(weights),[weights]);
+  const energy=review.energy;
 
-  const chart = useMemo(() => {
-    const pts = adaptive.points.slice(-10);
-    if (pts.length === 0) return null;
-    const allVals = pts.flatMap((p) => [p.scaleKg, p.trendKg]);
-    const minKg = Math.min(...allVals, settings.targetWeight) - 1;
-    const maxKg = Math.max(...allVals) + 1;
-    const w = 300;
-    const h = 96;
-    const coords = pts.map((p, i) => {
-      const x = pts.length === 1 ? w / 2 : 14 + (i / (pts.length - 1)) * (w - 28);
-      const scaleY = h - 14 - ((p.scaleKg - minKg) / Math.max(0.5, maxKg - minKg)) * (h - 28);
-      const trendY = h - 14 - ((p.trendKg - minKg) / Math.max(0.5, maxKg - minKg)) * (h - 28);
-      return { x, y: scaleY, trendY, ...p };
-    });
-    const line = coords.map((c) => `${c.x},${c.y}`).join(' ');
-    const trendLine = coords.map((c) => `${c.x},${c.trendY}`).join(' ');
-    const area =
-      coords.length > 1
-        ? `M${coords[0].x},${h} L${coords.map((c) => `${c.x},${c.trendY}`).join(' L')} L${
-            coords[coords.length - 1].x
-          },${h} Z`
-        : '';
-    return { coords, line, trendLine, area, w, h };
-  }, [adaptive.points, settings.targetWeight]);
-
+  const [readDate, setReadDate] = useState<string | null>(null);
+  const chart = useMemo(() => monthChart(adaptive.points, liveDate), [adaptive.points,liveDate]);
+  const picked = chart?.coords.find(c => c.date === readDate);
   const handleCopyMd = async () => {
     const row = onCopyMarkdownRow();
     try {
       await navigator.clipboard.writeText(row);
       playSuccess(settings.soundEnabled);
-      showToast('已复制今日账本行');
+      showToast('已复制 '+selectedDate.slice(5)+' 账本行');
     } catch {
       showToast('复制失败，请手动导出');
     }
@@ -143,11 +126,12 @@ export function TrendsTab({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `qinglv-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `qinglv-backup-${liveDate}.json`;
       a.click();
       URL.revokeObjectURL(url);
       playSuccess(settings.soundEnabled);
-      showToast('已下载备份文件');
+      onUpdateSettings({ lastBackupAt: new Date().toISOString() });
+      showToast('已请求下载，请确认文件已保存');
     } catch {
       try {
         await navigator.clipboard.writeText(json);
@@ -159,21 +143,16 @@ export function TrendsTab({
   };
 
   const handleImport = () => {
+    if (!preview?.valid) return;
     const ok = onImportJson(importText.trim());
     if (ok) {
       playSuccess(settings.soundEnabled);
-      setImportOpen(false);
-      setImportText('');
+      closeImport();
       showToast('数据已恢复');
     } else {
-      showToast('JSON 格式有误');
+      showToast('恢复失败，请核对备份格式与可用空间');
     }
   };
-
-  const isStandalone =
-    typeof window !== 'undefined' &&
-    (window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as unknown as { standalone?: boolean }).standalone === true);
 
   return (
     <div className="space-y-3">
@@ -181,14 +160,14 @@ export function TrendsTab({
       <section className="lux-card rounded-[24px] p-4">
         <div className="flex items-start justify-between">
           <div>
-            <div className="text-xs font-medium text-[#596273]">当前体重</div>
+            <div className="text-xs font-medium text-[#596273]">{weights.length ? '最近体重 · ' + weights.at(-1)!.date.slice(5) : '起始体重 · 待称重'}</div>
             <div className="mt-0.5 flex items-baseline gap-1.5">
               <span className="mono text-[34px] leading-tight font-bold tracking-tight text-[#111318]">
                 {latestWeight.toFixed(2)}
               </span>
               <span className="mono text-xs text-[#596273]">kg</span>
               <span className="mono ml-1 rounded-full bg-[#ECFDF5] px-2 py-0.5 text-[11px] font-semibold text-[#059669]">
-                {totalLost >= 0 ? `-${totalLost}kg` : `+${Math.abs(totalLost)}kg`}
+                {totalLost === 0 ? '起点' : totalLost >= 0 ? `-${totalLost}kg` : `+${Math.abs(totalLost)}kg`}
               </span>
             </div>
           </div>
@@ -196,20 +175,20 @@ export function TrendsTab({
             type="button"
             onClick={() => {
               playTick(settings.soundEnabled);
-              setDraftWeight(latestWeight);
-              setWeightSheetOpen(true);
+              setDraftWeight(savedWeight?.kg ?? weights.filter(w=>w.date<selectedDate).at(-1)?.kg ?? settings.startWeight);
+              setWeightDate(selectedDate);
             }}
             className="tactile flex items-center gap-1.5 rounded-full bg-[#111318] px-3.5 py-2 text-xs font-semibold text-white"
           >
             <Scale className="h-3.5 w-3.5" />
-            <span>记体重</span>
+            <span>{selectedDate===liveDate?'记体重':selectedDate.slice(5)+' 体重'}</span>
           </button>
         </div>
 
         <div className="mt-3">
           <div className="mono mb-1.5 flex justify-between text-[11px] text-[#596273]">
             <span>起点 {settings.startWeight}kg</span>
-            <span>距 {settings.targetWeight}kg 还差 {remainToGoal}kg</span>
+            <span>{settings.pace==='maintain' ? '维持参考 ' + settings.targetWeight + ' kg' : '距目标还差 ' + remainToGoal + ' kg'}</span>
           </div>
           <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E5E7EB]">
             <div
@@ -222,97 +201,101 @@ export function TrendsTab({
         {chart && (
           <div className="mt-3 rounded-2xl bg-[#F5F6F9] px-2.5 py-2.5">
             <div className="mb-1 flex items-center justify-between px-1 text-[11px]">
-              <span className="flex items-center gap-2 text-[#4B5563]">
-                <span className="inline-flex items-center gap-1 font-medium">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
-                  真实趋势线 {adaptive.latestTrendKg.toFixed(2)}kg
-                </span>
-                <span className="inline-flex items-center gap-1 text-[#596273]">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#9CA3AF]" />
-                  称重实测
-                </span>
-              </span>
-              <span className="mono font-semibold text-[#D97706]">
-                水分波动 {adaptive.waterNoiseKg >= 0 ? `+${adaptive.waterNoiseKg}` : adaptive.waterNoiseKg}kg
-              </span>
+              {picked ? (
+                <button type="button" className="flex w-full items-center justify-between tabular-nums" onClick={() => setReadDate(null)}>
+                  <strong className="text-[#047857]">{picked.date.slice(5)} · {picked.scaleKg.toFixed(2)} kg</strong>
+                  <span>趋势 {picked.trendKg.toFixed(2)} kg</span>
+                  <span className="text-[#596273]">收起 ×</span>
+                </button>
+              ) : (
+                <>
+                  <span className="inline-flex items-center gap-1 font-medium text-[#047857]">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />趋势 {adaptive.latestTrendKg.toFixed(2)} kg
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[#596273]">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#9CA3AF]" />实测
+                  </span>
+                  <span className="text-[#596273]">{chart.coords.length > 1 ? '滑动看详情' : '实测记录'}</span>
+                </>
+              )}
             </div>
-            <svg viewBox={`0 0 ${chart.w} ${chart.h}`} className="h-24 w-full overflow-visible">
+            <div className="relative">
+            <svg viewBox={`0 0 ${chart.w} ${chart.h}`} preserveAspectRatio="none" className="block h-24 w-full overflow-visible">
               <defs>
                 <linearGradient id="wGradLight" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="#10B981" stopOpacity="0.2" />
                   <stop offset="100%" stopColor="#10B981" stopOpacity="0" />
                 </linearGradient>
               </defs>
-              {chart.area && <path d={chart.area} fill="url(#wGradLight)" />}
-              {chart.coords.length > 1 && (
-                <polyline
-                  fill="none"
-                  stroke="#9CA3AF"
-                  strokeWidth="1.5"
-                  strokeDasharray="3 3"
-                  points={chart.line}
-                />
-              )}
-              {chart.coords.length > 1 && (
-                <polyline
-                  fill="none"
-                  stroke="#10B981"
-                  strokeWidth="2.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  points={chart.trendLine}
-                />
-              )}
-              {chart.coords.map((c) => (
+              {chart.paths.map(({line,trend,area})=><g key={line}>
+                <path d={area} fill="url(#wGradLight)" />
+                <path fill="none" stroke="#9CA3AF" strokeWidth="1.5" strokeDasharray="3 3" d={line} />
+                <path fill="none" stroke="#10B981" strokeWidth="2.4" strokeLinecap="round"
+                  strokeLinejoin="round" className="fit-trace" pathLength="1" d={trend} />
+              </g>)}
+              {chart.coords.map((c, i) => (
                 <g key={c.date}>
-                  <circle cx={c.x} cy={c.y} r="3" fill="#9CA3AF" />
-                  <circle cx={c.x} cy={c.trendY} r="3.8" fill="#FFFFFF" stroke="#10B981" strokeWidth="2.4" />
-                  <text
+                  <circle cx={c.x} cy={c.y} r={chart.span>18?2:3} fill="#9CA3AF" />
+                  <circle cx={c.x} cy={c.trendY} r={chart.span>18?2.5:3.8} fill="#FFFFFF" stroke="#10B981" strokeWidth="2" />
+                  {!picked && (i === chart.coords.length - 1 || (i === 0 && chart.coords.at(-1)!.x-c.x>42)) && <text
                     x={c.x}
                     y={Math.min(c.y, c.trendY) - 8}
                     textAnchor="middle"
                     className="mono fill-[#374151] text-[10px] font-semibold"
                   >
                     {c.scaleKg}
-                  </text>
+                  </text>}
                 </g>
               ))}
-            </svg>
-
-            <div className="mt-2 flex items-center justify-between gap-2 rounded-xl bg-white px-2.5 py-2 shadow-2xs">
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#111318]">
-                  <span>自适应 TDEE 校准</span>
-                  <span className="mono rounded bg-[#ECFDF5] px-1.5 py-0.5 text-[10px] font-semibold text-[#059669]">
-                    {adaptive.confidence === 'live' ? `实测 ${adaptive.estimatedTdee}` : '校准中'}
-                  </span>
-                </div>
-                <div className="mt-0.5 text-[11px] leading-snug text-[#596273]">{adaptive.note}</div>
-              </div>
-              {adaptive.suggestedKcalDelta !== 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onUpdateSettings({
-                      kcalTarget: Math.max(
-                        science.safeKcalMin,
-                        settings.kcalTarget + adaptive.suggestedKcalDelta
-                      ),
-                    });
-                    playSuccess(settings.soundEnabled);
-                    showToast(
-                      `已按实测趋势微调 ${adaptive.suggestedKcalDelta > 0 ? '+' : ''}${adaptive.suggestedKcalDelta} kcal`
-                    );
-                  }}
-                  className="tactile mono shrink-0 rounded-full bg-[#10B981] px-2.5 py-1 text-[11px] font-semibold text-white"
-                >
-                  {adaptive.suggestedKcalDelta > 0 ? `+${adaptive.suggestedKcalDelta}` : adaptive.suggestedKcalDelta}
-                </button>
+              {picked && (
+                <g>
+                  <line x1={picked.x} x2={picked.x} y1="3" y2={chart.h} stroke="#047857" strokeDasharray="2 3" />
+                  <circle cx={picked.x} cy={picked.y} r="5" stroke="white" strokeWidth="2" fill="#344054" />
+                  <circle className="fit-point" key={picked.date} cx={picked.x} cy={picked.trendY} r="6" stroke="white" strokeWidth="2" fill="#059669" />
+                </g>
               )}
+            </svg>
+            {chart.coords.length > 1 && (
+              <>
+              <input type="range" min="0" max={chart.coords.length - 1} step="1" aria-label="逐日查看体重"
+                aria-valuetext={picked ? picked.date + ' 实测 ' + picked.scaleKg + ' kg，趋势 ' + picked.trendKg + ' kg' : '最近一次'}
+                value={picked ? chart.coords.indexOf(picked) : chart.coords.length - 1}
+                className="fit-scrub" onChange={e => setReadDate(chart.coords[Number(e.target.value)].date)}
+                onKeyDown={e => { if (e.key === 'Escape') setReadDate(null); }}
+              />
+              <div aria-hidden="true" className="absolute inset-0 cursor-ew-resize touch-pan-y"
+                onPointerDown={e => {
+                  e.preventDefault();
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  const rect=e.currentTarget.getBoundingClientRect();
+                  setReadDate(chart.closest((e.clientX-rect.left)*chart.w/rect.width).date);
+                }}
+                onPointerMove={e=>{
+                  if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                  const rect=e.currentTarget.getBoundingClientRect();
+                  setReadDate(chart.closest((e.clientX-rect.left)*chart.w/rect.width).date);
+                }}
+              />
+              </>
+            )}
+            </div>
+            <div className="flex justify-between px-1 text-[10px] text-[#596273]">
+              <span>{chart.coords[0].date.slice(5)}</span>
+              <span>近 30 天称重 {chart.coords.length} 次{chart.missing>0?' · 空白为未称重':''}</span>
+              {chart.span>0 && <span>{liveDate.slice(5)}</span>}
             </div>
           </div>
         )}
+        <button type="button" onClick={onReview} className="tactile mt-3 flex w-full items-center justify-between gap-3 rounded-2xl bg-[#ECFDF5] px-3 py-3 text-left text-[#065F46]">
+          <span className="min-w-0">
+            <strong className="block text-xs">{review.held ? '计划观察中' : review.patch ? '有新的调整建议' : '近两周复盘'}</strong>
+            <span className="mt-1 block text-[11px] leading-relaxed">{review.notes[0]}</span>
+          </span>
+          <span className="shrink-0 text-xs font-semibold">查看私教 ›</span>
+        </button>
       </section>
+
+      <WeekReview key={liveDate+selectedDate} selectedDate={selectedDate} review={review} settings={settings} onDay={onDay}/>
 
       {/* Physiological Science Profile */}
       <section className="lux-card rounded-[24px] p-4">
@@ -334,126 +317,48 @@ export function TrendsTab({
             <div className="mono mt-0.5 text-lg font-bold text-[#111318]">{science.bmr}</div>
           </div>
           <div>
-            <div className="text-[11px] text-[#596273]">TDEE 日消耗</div>
-            <div className="mono mt-0.5 text-lg font-bold text-[#059669]">{science.tdee}</div>
+            <div className="text-[11px] text-[#596273]">{energy.live?'日消耗 · 估算':'日消耗 · 公式'}</div>
+            <div className="mono mt-0.5 text-lg font-bold text-[#059669]">{energy.estimated}</div>
           </div>
         </div>
 
-        <div className="mt-2.5 grid grid-cols-3 gap-2">
-          <label className="rounded-xl bg-[#F5F6F9] px-2.5 py-1.5">
-            <div className="text-[11px] text-[#596273]">身高 cm</div>
-            <input
-              type="number"
-              inputMode="numeric"
-              value={settings.heightCm}
-              onChange={(e) => {
-                const n = parseInt(e.target.value, 10);
-                if (!Number.isNaN(n) && n > 100 && n < 240) onUpdateSettings({ heightCm: n });
-              }}
-              className="mono w-full bg-transparent text-sm font-bold text-[#111318] outline-none"
-            />
-          </label>
-          <label className="rounded-xl bg-[#F5F6F9] px-2.5 py-1.5">
-            <div className="text-[11px] text-[#596273]">年龄</div>
-            <input
-              type="number"
-              inputMode="numeric"
-              value={settings.age}
-              onChange={(e) => {
-                const n = parseInt(e.target.value, 10);
-                if (!Number.isNaN(n) && n >= 12 && n <= 90) onUpdateSettings({ age: n });
-              }}
-              className="mono w-full bg-transparent text-sm font-bold text-[#111318] outline-none"
-            />
-          </label>
-          <div className="rounded-xl bg-[#F5F6F9] px-2 py-1.5">
-            <div className="text-[11px] text-[#596273]">性别</div>
-            <div className="mt-0.5 flex gap-1">
-              {(
-                [
-                  ['male', '男'],
-                  ['female', '女'],
-                ] as const
-              ).map(([s, lbl]) => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => onUpdateSettings({ sex: s })}
-                  className={`flex-1 rounded-md py-0.5 text-xs font-semibold ${
-                    settings.sex === s ? 'bg-[#111318] text-white' : 'text-[#596273]'
-                  }`}
-                >
-                  {lbl}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div className="mt-2 grid grid-cols-4 gap-1.5">
-          {ACTIVITY_OPTIONS.map((opt) => (
-            <button
-              key={opt.val}
-              type="button"
-              onClick={() => {
-                playTick(settings.soundEnabled);
-                onUpdateSettings({ activityFactor: opt.val });
-              }}
-              className={`tactile rounded-lg py-1.5 text-[11px] font-semibold ${
-                settings.activityFactor === opt.val
-                  ? 'bg-[#111318] text-white'
-                  : 'bg-[#F3F4F7] text-[#596273]'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-
+        <button onClick={onProfile} className="tactile mt-3 flex w-full justify-between rounded-xl bg-gray-50 p-3 text-xs">
+          <span>{settings.heightCm} cm · {settings.age} 岁 · 目标 {settings.targetWeight} kg</span>
+          <b className="text-emerald-700">编辑档案 ›</b>
+        </button>
         <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-[#10B981]/20 bg-[#ECFDF5] px-3 py-2.5">
           <div className="mono text-[11px] font-medium text-[#065F46]">
-            推荐 {science.recommendedKcal} kcal · 蛋 {science.proteinTarget}g · 水 {science.waterBaseline}ml
+            <details className="mb-1">
+              <summary className="cursor-pointer py-1">{energy.live?(energy.confirmedEstimate?'已校准':'待确认')+' · 公式值 '+science.tdee:'四周校准中'} · {energy.days}/21 天</summary>
+              <p className="mb-2 leading-5">已确认 {review.quality.confirmed} 天，至少 18 天确认完整且校准通过才用于预算调整。达到门槛后只用已确认日重算。近两周排除 {review.quality.partial} 天漏记。{energy.reason} 餐次至少间隔 90 分钟，属应用估算，漏记可能影响估算。轻律按体重每千克变化约 7700 kcal 粗算，记录权重 30%，最多修正 150 kcal。<a className="underline" href="https://www.niddk.nih.gov/bwp" target="_blank" rel="noreferrer">了解估算局限 ↗</a></p>
+            </details>
+            初始参考 · {science.recommendedKcal} kcal · 蛋白 {science.proteinTarget}g
             <div className="mt-0.5 text-[11px] text-[#059669]">
-              安全底线 ≥ {science.safeKcalMin} kcal（防代谢损伤）
+              手动预算下限 {goalBounds(science).kcalTarget[0]} kcal
             </div>
           </div>
           <button
             type="button"
             onClick={() => {
+              if (!window.confirm('使用初始参考值覆盖当前计划？热量 ' + science.recommendedKcal + ' kcal，蛋白 ' + science.proteinTarget + 'g，饮水 ' + science.waterBaseline + 'ml。')) return;
               onApplyScienceTargets();
               playSuccess(settings.soundEnabled);
-              showToast('已同步权威科学目标');
+              showToast('已恢复初始参考值');
             }}
             className="tactile flex shrink-0 items-center gap-1 rounded-full bg-[#10B981] px-3 py-1.5 text-[11px] font-semibold text-white"
           >
             <Sparkles className="h-3 w-3" />
-            <span>同步</span>
+            <span>重设</span>
           </button>
         </div>
-      </section>
-
-      {/* Weekly 4-Grid */}
-      <section className="grid grid-cols-2 gap-2.5">
-        {[
-          { label: '近7天均摄入', value: weeklyStats.avgKcal > 0 ? `${weeklyStats.avgKcal}` : '—', unit: 'kcal' },
-          { label: '本周训练', value: `${weeklyStats.workoutDays}/${settings.weeklyWorkoutTarget}`, unit: '天' },
-          { label: '蛋白达标', value: `${weeklyStats.proteinHitDays}`, unit: '天' },
-          { label: '喝水达标', value: `${weeklyStats.waterHitDays}`, unit: '天' },
-        ].map((item) => (
-          <div key={item.label} className="lux-card rounded-[20px] p-3.5">
-            <div className="text-[11px] font-medium text-[#596273]">{item.label}</div>
-            <div className="mt-1 flex items-baseline gap-1">
-              <span className="mono text-2xl font-bold text-[#111318]">{item.value}</span>
-              <span className="mono text-xs text-[#596273]">{item.unit}</span>
-            </div>
-          </div>
-        ))}
       </section>
 
       {/* Targets */}
       <section className="lux-card rounded-[24px] p-4">
         <div className="mb-3 flex items-center justify-between">
           <span className="text-sm font-bold text-[#111318]">每日目标</span>
+          <FastingPill enabled={settings.fastingEnabled} eatStartHour={settings.eatStartHour}
+            eatEndHour={settings.eatEndHour} soundEnabled={settings.soundEnabled} onUpdate={onUpdateSettings}/>
           <button
             type="button"
             onClick={() => onUpdateSettings({ soundEnabled: !settings.soundEnabled })}
@@ -474,7 +379,7 @@ export function TrendsTab({
               { key: 'kcalTarget', label: '热量 (kcal)', val: settings.kcalTarget },
               { key: 'proteinTarget', label: '蛋白 (g)', val: settings.proteinTarget },
               { key: 'waterTarget', label: '喝水 (ml)', val: settings.waterTarget },
-              { key: 'targetWeight', label: '目标体重 (kg)', val: settings.targetWeight },
+              { key: 'stepsTarget', label: '步数', val: settings.stepsTarget },
             ] as const
           ).map((f) => (
             <label key={f.key} className="rounded-xl bg-[#F5F6F9] px-3 py-2">
@@ -482,10 +387,16 @@ export function TrendsTab({
               <input
                 type="number"
                 inputMode="decimal"
-                value={f.val}
-                onChange={(e) => {
+                key={f.val}
+                defaultValue={f.val}
+                onBlur={(e) => {
                   const n = parseFloat(e.target.value);
-                  if (!Number.isNaN(n) && n > 0) onUpdateSettings({ [f.key]: n });
+                  const value = Number.isFinite(n) && n > 0 ? n : f.val;
+                  const [min,max] = goalBounds(science)[f.key];
+                  const next = Math.max(min,Math.min(max, Math.round(value)));
+                  if (next !== value) showToast('应用可设范围 ' + min + '–' + max);
+                  e.target.value = String(next);
+                  if (next !== f.val) onUpdateSettings({ [f.key]: next });
                 }}
                 className="mono mt-0.5 w-full bg-transparent text-base font-bold text-[#111318] outline-none"
               />
@@ -501,7 +412,7 @@ export function TrendsTab({
             <span className="text-sm font-bold text-[#111318]">数据备份</span>
             {needsBackup && <span className="h-2 w-2 rounded-full bg-[#F59E0B]" title="建议备份" />}
           </div>
-          <span className="text-[11px] text-[#596273]">防 Safari 清缓存</span>
+          <span className="text-[11px] text-[#596273]">导出不含 AI 密钥</span>
         </div>
 
         <div className="mt-3 grid grid-cols-3 gap-2">
@@ -523,7 +434,7 @@ export function TrendsTab({
           </button>
           <button
             type="button"
-            onClick={() => setImportOpen(true)}
+            onClick={() => { setFileName(''); setImportText(''); setImportOpen(true); }}
             className="hw-btn flex flex-col items-center justify-center gap-1 rounded-xl py-3 text-xs font-medium text-[#111318]"
           >
             <Upload className="h-4 w-4 text-[#F59E0B]" />
@@ -531,12 +442,16 @@ export function TrendsTab({
           </button>
         </div>
 
-        {!isStandalone && (
-          <div className="mt-3 flex items-center gap-2 rounded-xl bg-[#F5F6F9] px-3 py-2 text-[11px] text-[#4B5563]">
-            <Smartphone className="h-3.5 w-3.5 shrink-0 text-[#10B981]" />
-            <span>iPhone Safari 点底部「分享」→「添加到主屏幕」即可离线秒开</span>
-          </div>
+        {recovery && (
+          <button type="button" onClick={() => { setFileName(recovery.date+' 本机恢复点'); setImportText(recovery.json); setImportOpen(true); }}
+            className="tactile mt-3 flex w-full justify-between text-xs text-[#596273]">
+            <span>本机恢复点 · {recovery.date}</span><span className="font-semibold text-[#047857]">查看恢复</span>
+          </button>
         )}
+        <div className="mt-3 flex items-center gap-2 rounded-xl bg-[#F5F6F9] px-3 py-2 text-[11px] text-[#4B5563]">
+            <Smartphone className="h-3.5 w-3.5 shrink-0 text-[#10B981]" />
+            <span>本机恢复点会随网站数据一起清除。换机或清缓存前请导出备份。</span>
+        </div>
 
         <div className="mt-3 border-t border-black/[0.06] pt-3">
           {!confirmReset ? (
@@ -549,7 +464,7 @@ export function TrendsTab({
               className="tactile flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#F5F6F9] py-2 text-xs font-medium text-[#596273] hover:text-[#111318]"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              <span>清空演示记录，从今天重新开始</span>
+              <span>清空记录，重新开始</span>
             </button>
           ) : (
             <div className="flex items-center justify-between gap-2 rounded-xl border border-[#EF4444]/25 bg-[#FEF2F2] px-3 py-2">
@@ -567,7 +482,10 @@ export function TrendsTab({
                 <button
                   type="button"
                   onClick={() => {
-                    onResetForFreshStart();
+                    if (!onResetForFreshStart()) {
+                      showToast('无法创建恢复点，未清空');
+                      return;
+                    }
                     playSuccess(settings.soundEnabled);
                     setConfirmReset(false);
                     showToast('已清零，今天是你的第 1 天');
@@ -582,10 +500,10 @@ export function TrendsTab({
         </div>
       </section>
 
-      {weightSheetOpen && (
+      {weightDate && (
         <div
           className="animate-fade-in fixed inset-0 z-50 flex items-end justify-center bg-black/30 backdrop-blur-[3px]"
-          onClick={() => setWeightSheetOpen(false)}
+          onClick={() => setWeightDate(null)}
         >
           <div
             className="animate-sheet-up pb-safe w-full max-w-[430px] rounded-t-[28px] border-t border-black/[0.06] bg-white p-5 shadow-2xl"
@@ -593,10 +511,10 @@ export function TrendsTab({
           >
             <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-black/10" />
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-base font-semibold text-[#111318]">记录体重</h3>
+              <h3 className="text-base font-semibold text-[#111318]">{targetDate.slice(5)} · {savedWeight?'修改体重':'记录体重'}</h3>
               <button
                 type="button"
-                onClick={() => setWeightSheetOpen(false)}
+                onClick={() => setWeightDate(null)} aria-label="关闭体重记录"
                 className="hw-btn flex h-8 w-8 items-center justify-center rounded-full text-[#596273]"
               >
                 <X className="h-4 w-4" />
@@ -604,8 +522,8 @@ export function TrendsTab({
             </div>
             <TactileRuler
               value={draftWeight}
-              min={45}
-              max={130}
+              min={35}
+              max={250}
               step={0.1}
               unit="kg"
               majorEvery={5}
@@ -615,55 +533,73 @@ export function TrendsTab({
             <button
               type="button"
               onClick={() => {
-                onLogWeight(draftWeight);
+                onLogWeight(draftWeight,targetDate);
                 playSuccess(settings.soundEnabled);
-                setWeightSheetOpen(false);
-                showToast(`已记录 ${draftWeight.toFixed(1)} kg`);
+                setWeightDate(null);
+                showToast(`${targetDate.slice(5)} 已记录 ${draftWeight.toFixed(2)} kg`);
               }}
               className="tactile mt-4 flex h-12 w-full items-center justify-center gap-1.5 rounded-2xl bg-[#10B981] text-sm font-semibold text-white shadow-sm"
             >
               <Check className="h-4 w-4" />
-              <span>保存体重</span>
+              <span>{savedWeight?'更新':'保存'} {targetDate.slice(5)} 体重</span>
             </button>
           </div>
         </div>
       )}
 
       {importOpen && (
-        <div
-          className="animate-fade-in fixed inset-0 z-50 flex items-end justify-center bg-black/30 backdrop-blur-[3px]"
-          onClick={() => setImportOpen(false)}
-        >
-          <div
-            className="animate-sheet-up pb-safe w-full max-w-[430px] rounded-t-[28px] border-t border-black/[0.06] bg-white p-5 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
+        <BottomSheet label="恢复记录" onClose={closeImport}>
+          <div className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-2">
             <div className="mb-2 flex items-center justify-between">
-              <h3 className="text-base font-semibold text-[#111318]">粘贴备份 JSON</h3>
+              <h3 className="text-base font-semibold text-[#111318]">恢复记录</h3>
               <button
                 type="button"
-                onClick={() => setImportOpen(false)}
+                aria-label="关闭恢复" onClick={closeImport}
                 className="hw-btn flex h-8 w-8 items-center justify-center rounded-full text-[#596273]"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <textarea
-              rows={5}
+            <p className="mb-3 text-xs leading-relaxed text-[#596273]">将替换记录和目标，保留本机 AI 设置。恢复前会自动保存当前记录。</p>
+            <label className="mb-3 block rounded-xl bg-[#ECFDF5] p-3 text-center text-sm font-semibold text-[#047857]">
+              选择备份文件
+              <input type="file" accept=".json,application/json" className="hidden"
+                onChange={async e => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const request=++fileRead.current;
+                  e.target.value='';
+                  setImportText('');
+                  setFileName('');
+                  try {
+                    const raw=await file.text();
+                    if(request!==fileRead.current)return;
+                    setImportText(raw);
+                    setFileName(raw.trim()?'已选择 '+file.name:'文件为空，请重新选择');
+                  } catch { if(request===fileRead.current)setFileName('读取失败，请重新选择'); }
+                }} />
+            </label>
+            {fileName ? <p className="truncate pb-2 text-xs text-slate-600">{fileName}</p> : <textarea
+              rows={2} autoComplete="off" spellCheck={false}
               value={importText}
-              onChange={(e) => setImportText(e.target.value)}
-              placeholder="粘贴之前导出的 JSON 内容..."
+              onChange={(e) => {fileRead.current++;setImportText(e.target.value)}}
+              placeholder="或粘贴备份 JSON"
               className="mono w-full rounded-2xl border border-black/[0.08] bg-[#F5F6F9] p-3 text-xs text-[#111318] outline-none focus:border-[#10B981]"
-            />
+            />}
+            {preview && <div role="status" className="fit-arrive mt-2 rounded-xl bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-600">
+              {preview.valid && <strong className="block text-slate-900">{preview.range}</strong>}
+              <span className={preview.valid?'':'text-rose-700'}>{preview.text}</span>
+            </div>}
             <button
               type="button"
+              disabled={!preview?.valid}
               onClick={handleImport}
-              className="tactile mt-3 h-11 w-full rounded-2xl bg-[#111318] text-sm font-semibold text-white"
+              className="tactile mt-3 h-11 w-full rounded-2xl bg-[#111318] text-sm font-semibold text-white disabled:opacity-40"
             >
               确认恢复
             </button>
           </div>
-        </div>
+        </BottomSheet>
       )}
 
       {toast && (

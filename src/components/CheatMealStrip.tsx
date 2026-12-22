@@ -5,6 +5,8 @@ interface CheatMealStripProps {
   stamps: number;
   cycle: number;
   unlocked: boolean;
+  blocked:boolean;
+  onRecord:()=>void;
   activeToday: boolean;
   daysLeft: number;
   soundEnabled: boolean;
@@ -15,7 +17,7 @@ interface CheatMealStripProps {
 export function CheatMealStrip({
   stamps,
   cycle,
-  unlocked,
+  unlocked, blocked,onRecord,
   activeToday,
   daysLeft,
   soundEnabled,
@@ -30,8 +32,8 @@ export function CheatMealStrip({
             <Sparkles className="h-4 w-4" />
           </span>
           <div>
-            <div className="text-xs font-semibold text-[#92400E]">本周 Refeed · 享受这一顿</div>
-            <div className="text-[11px] text-[#B45309]">不标红不内疚 · 多喝水明天归位</div>
+            <div className="text-xs font-semibold text-[#92400E]">本周 弹性餐 · 享受这一顿</div>
+            <div className="text-[11px] text-[#B45309]">可在记餐里简记聚餐 · 下餐照常</div>
           </div>
         </div>
         <button
@@ -45,6 +47,11 @@ export function CheatMealStrip({
       </section>
     );
   }
+
+  if(blocked)return <section className="ticket-stub lux-card flex items-center justify-between rounded-[20px] px-4 py-2 text-xs">
+    <div><b>本周期已用弹性餐</b><p className="mt-1 text-[11px] text-slate-600">{daysLeft?'距下次可用还有 '+daysLeft+' 天':'与已有记录不足 7 天'} · 聚餐仍可记</p></div>
+    <button onClick={onRecord} className="tactile min-h-11 rounded-xl bg-emerald-50 px-3 font-semibold text-emerald-800">记一餐</button>
+  </section>;
 
   return (
     <section
@@ -63,7 +70,7 @@ export function CheatMealStrip({
         <div>
           <div className="flex items-center gap-2">
             <span className={`text-xs font-semibold ${unlocked ? 'text-[#92400E]' : 'text-[#111318]'}`}>
-              {unlocked ? '本周放纵券已解锁' : `7日放纵券 ${stamps}/${cycle}`}
+              {unlocked ? '本周弹性餐券已解锁' : `7日弹性餐券 ${stamps}/${cycle}`}
             </span>
             {!unlocked && <span className="mono text-[11px] text-[#596273]">剩 {daysLeft} 天</span>}
           </div>

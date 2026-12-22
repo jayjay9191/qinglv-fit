@@ -25,6 +25,7 @@ import { AiKeyBar } from './AiKeyBar';
 import { RollingNumber } from './RollingNumber';
 
 interface PhotoMealPanelProps {
+  editing?: MealEntry;
   memory: ReturnType<typeof mealMemory>;
   settings: AppSettings;
   soundEnabled: boolean;
@@ -33,6 +34,7 @@ interface PhotoMealPanelProps {
 }
 
 export function PhotoMealPanel({
+  editing,
   memory,
   settings,
   soundEnabled,
@@ -45,9 +47,15 @@ export function PhotoMealPanel({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [result, setResult] = useState<VisionMealResult | null>(null);
-  const [items, setItems] = useState<RecognizedFoodItem[]>([]);
-  const [baseGramsMap, setBaseGramsMap] = useState<Record<string, number>>({});
+  const [initial] = useState(() => (editing?.parts ?? []).map((part, i) => ({
+    ...part, id: String(i), included: true,
+  })));
+  const [result, setResult] = useState<VisionMealResult | null>(editing
+    ? { title: editing.name, source: 'history', coachComment: '', items: initial } : null);
+  const [items, setItems] = useState<RecognizedFoodItem[]>(initial);
+  const [baseGramsMap, setBaseGramsMap] = useState<Record<string, number>>(
+    () => Object.fromEntries(initial.map(it => [it.id, it.grams]))
+  );
   const [textDraft, setTextDraft] = useState('');
 
   const initRecognizedItems = (list: RecognizedFoodItem[]) => {
@@ -90,6 +98,21 @@ export function PhotoMealPanel({
     };
   }, [items]);
 
+  const hasOil=items.some(it=>it.included && /食用油|烹调油|植物油|橄榄油|菜籽油|花生油|豆油|调和油|炒菜油|^油$/.test(it.name));
+  const variable=items.filter(it=>it.included && it.uncertain);
+  const portionKcal=variable.length?variable.reduce((n,it)=>n+it.grams*it.kcalPer100g/100,0):totals.kcal;
+  const spread=Math.round(portionKcal*0.2);
+  function addOil(grams:number){
+    if(hasOil)return;
+    const id='oil-'+Date.now();
+    setItems(prev=>[...prev,{id,name:'补记烹调油',included:true,grams,kcalPer100g:900,
+      proteinPer100g:0,carbPer100g:0,fatPer100g:100}]);
+    setBaseGramsMap(prev=>({...prev,[id]:grams}));
+    playTick(soundEnabled);
+  }
+  const originalKcal = editing?.kcal ?? Math.round((result?.items ?? []).reduce(
+    (total, item) => total + item.kcalPer100g * item.grams / 100, 0));
+  const difference = totals.kcal - originalKcal;
   const handleFile = async (file?: File) => {
     if (!file || analyzing) return;
     setErrorMsg(null);
@@ -104,7 +127,7 @@ export function PhotoMealPanel({
     } catch (err) {
       const msg = err instanceof DOMException && err.name === 'TimeoutError' ? '请求超时，请重试' : err instanceof Error ? err.message : '识别失败';
       if (msg === 'NO_API_KEY') {
-        setErrorMsg('请先点击上方「填一次阿里云百炼 Key」粘贴你的 Key，或点下方体验示例识餐。');
+        setErrorMsg('请先点击上方「AI 设置」粘贴你的 Key，或点下方体验示例识餐。');
       } else {
         setErrorMsg(`识图失败：${msg}`);
       }
@@ -138,7 +161,7 @@ export function PhotoMealPanel({
     } catch (err) {
       const msg = err instanceof DOMException && err.name === 'TimeoutError' ? '请求超时，请重试' : err instanceof Error ? err.message : '解析失败';
       if (msg === 'NO_API_KEY') {
-        setErrorMsg('请先点击上方「填一次阿里云百炼 Key」粘贴你的 Key。');
+        setErrorMsg('请先点击上方「AI 设置」粘贴你的 Key。');
       } else {
         setErrorMsg(`一句话解析失败：${msg}`);
       }
@@ -174,16 +197,17 @@ export function PhotoMealPanel({
     if (!active.length || active.some(it => !it.grams) || totals.kcal <= 0) return;
     const shortNames = active.map((a) => `${a.name.replace(/（.*?）/g, '')}${a.grams}g`).join('+');
     onConfirmMeal({
-      name: shortNames.length > 26 ? `${result?.title || '拍照识餐'} (${totals.totalGrams}g)` : shortNames,
+      name: editing || shortNames.length <= 26 ? shortNames : `${result?.title || '拍照识餐'} (${totals.totalGrams}g)`,
       kcal: totals.kcal,
       protein: totals.protein,
       carb: totals.carb,
       fat: totals.fat,
-      demo: result?.source === 'demo',
+      demo: editing?.demo || result?.source === 'demo',
       parts: result?.source === 'demo' ? undefined : active.map(it => ({
         name: it.name, grams: it.grams, kcalPer100g: it.kcalPer100g,
         proteinPer100g: it.proteinPer100g, carbPer100g: it.carbPer100g, fatPer100g: it.fatPer100g,
-        corrected: it.grams !== baseGramsMap[it.id],
+        uncertain:it.uncertain || undefined,
+        corrected: !!(editing && it.corrected) || it.grams !== baseGramsMap[it.id],
       })),
     });
   };
@@ -212,11 +236,11 @@ export function PhotoMealPanel({
         }}
       />
 
-      <AiKeyBar
+      {!editing && <AiKeyBar
         settings={settings}
         soundEnabled={soundEnabled}
         onUpdateSettings={onUpdateSettings}
-      />
+      />}
 
       {!result && !analyzing && (
         <div className="space-y-2.5">
@@ -227,10 +251,10 @@ export function PhotoMealPanel({
                 playTick(soundEnabled);
                 cameraInputRef.current?.click();
               }}
-              className="tactile flex h-24 flex-col items-center justify-center gap-2 rounded-2xl bg-[#ECFDF5] text-[#047857]"
+              className="meal-camera tactile relative flex h-24 flex-col items-center justify-center gap-2 overflow-hidden rounded-2xl text-white"
             >
               <Camera className="h-6 w-6" />
-              <div className="text-xs font-semibold">拍食堂餐盘</div>
+              <div className="text-sm font-semibold">拍照识餐</div>
             </button>
             <button
               type="button"
@@ -241,7 +265,7 @@ export function PhotoMealPanel({
               className="tactile flex h-24 flex-col items-center justify-center gap-2 rounded-2xl bg-[#F0F9FF] text-[#0369A1]"
             >
               <ImageIcon className="h-6 w-6" />
-              <div className="text-xs font-semibold">从相册选图</div>
+              <div className="text-sm font-semibold">从相册选图</div>
             </button>
           </div>
 
@@ -261,7 +285,7 @@ export function PhotoMealPanel({
           <div className="rounded-2xl bg-[#F5F6F9] p-2.5">
             <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium text-[#4B5563]">
               <Mic className="h-3 w-3 text-[#10B981]" />
-              <span>一句话快记（可用 iPhone 语音输入）</span>
+              <span>一句话记餐 · 支持键盘听写</span>
             </div>
             <div className="flex gap-2">
               <input
@@ -269,7 +293,7 @@ export function PhotoMealPanel({
                 value={textDraft}
                 onChange={(e) => setTextDraft(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') handleTextParse();
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing && textDraft.trim()) handleTextParse();
                 }}
                 placeholder="如：半碗米饭、去皮鸡腿"
                 className="min-w-0 flex-1 rounded-xl border border-transparent bg-white px-3 py-2 text-base text-[#111318] placeholder-[#9CA3AF] outline-none focus:border-[#10B981]"
@@ -322,7 +346,7 @@ export function PhotoMealPanel({
 
       {result && !analyzing && (
         <div className="space-y-3">
-          <div className="rounded-2xl border border-[#F59E0B]/25 bg-[#FFFBEB] p-3">
+          {!editing && <div className="rounded-2xl border border-[#F59E0B]/25 bg-[#FFFBEB] p-3">
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 {previewUrl && (
@@ -348,7 +372,7 @@ export function PhotoMealPanel({
                 <RotateCcw className="h-3.5 w-3.5" />
               </button>
             </div>
-          </div>
+          </div>}
 
           <div className="space-y-2">
             {items.map((it) => {
@@ -424,7 +448,8 @@ export function PhotoMealPanel({
 
                   {it.included && (it.uncertain || (previous && previous !== baseG)) && (
                     <div className="mt-1 flex items-center gap-3 pl-6 text-[11px]">
-                      {it.uncertain && <span className="text-[#92400E]">请核对份量</span>}
+                      {it.uncertain && <button type="button" className="tactile min-h-10 rounded-xl bg-amber-50 px-2 font-semibold text-amber-900"
+                        onClick={()=>setItems(list=>list.map(row=>row.id===it.id?{...row,uncertain:false}:row))}>确认 {it.grams} g</button>}
                       {previous && previous !== baseG && (
                         <button type="button" onClick={() => changeGrams(it.id, previous)}
                           className="tactile py-1.5 font-semibold text-[#047857]">
@@ -445,6 +470,7 @@ export function PhotoMealPanel({
                         <button
                           key={opt.label}
                           type="button"
+                          aria-pressed={active}
                           onClick={() => changeGrams(it.id, targetG)}
                           className={`tactile mono rounded-full px-2.5 py-1.5 text-[11px] font-semibold ${
                             active
@@ -462,16 +488,32 @@ export function PhotoMealPanel({
             })}
           </div>
 
+          {totals.kcal>0 && <details className="rounded-xl bg-amber-50 px-3 text-xs leading-5 text-amber-950">
+            <summary className="cursor-pointer py-2.5">{variable.length?'待核对食物':'整餐'}份量 ±20% · 约 {totals.kcal-spread}–{totals.kcal+spread} kcal</summary>
+            <div className="fit-arrive space-y-2 pb-3">
+              <p>{variable.length?'只试算'+variable.map(it=>it.name).join('、')+'。':''}这是份量变化试算，实际误差可能更大。保存时按上方克数记账。</p>
+              {hasOil?<p>已单列油脂，直接调整上方克数。</p>:<>
+                <p>熟菜估值可能已含油，确认漏算再补。<a className="underline" href="https://www.fda.gov/media/109430/download#page=62" target="_blank" rel="noreferrer">每克油约 9 kcal ↗</a></p>
+                <div className="flex gap-2">{[5,10].map(g=><button type="button" key={g} onClick={()=>addOil(g)}
+                  className="tactile min-h-10 flex-1 rounded-xl bg-white font-semibold">补油 {g}g · +{g*9} kcal</button>)}</div>
+              </>}
+            </div>
+          </details>}
           <div className="sticky bottom-0 flex items-center justify-between rounded-2xl bg-[#F5F6F9] px-3 py-3 shadow-[0_-4px_12px_#fff]">
             <div>
               <div className="mono flex items-baseline gap-1 text-lg font-bold text-[#111318]">
                 <span className="text-xs font-medium text-[#596273]">约</span><RollingNumber value={totals.kcal} />
                 <span className="text-sm font-semibold">kcal</span>
-                <span className="ml-1 text-xs font-normal text-[#6B7280]">
-                  ({totals.totalGrams}g)
+                <span className="ml-1 text-xs font-normal text-[#6B7280]" aria-live="polite">
+                  {difference && totals.kcal > 0 ? (
+                    <span key={difference} className="fit-arrive inline-block rounded-md bg-white px-1.5 py-0.5 text-[11px] font-semibold text-[#374151]">
+                      {difference > 0 ? '+' : '−'}{Math.abs(difference)}
+                    </span>
+                  ) : '(' + totals.totalGrams + 'g)'}
                 </span>
               </div>
               <div className="mono mt-0.5 text-[11px] text-[#6B7280]">
+                {difference !== 0 && totals.kcal > 0 && <span>{totals.totalGrams}g · </span>}
                 蛋 <strong className="text-[#059669]">{totals.protein}g</strong> · 碳{' '}
                 <strong className="text-[#0284C7]">{totals.carb}g</strong> · 脂{' '}
                 <strong className="text-[#D97706]">{totals.fat}g</strong>
@@ -484,7 +526,7 @@ export function PhotoMealPanel({
               className="tactile flex items-center gap-1 rounded-full shrink-0 bg-[#047E60] px-3 py-3 text-xs font-semibold text-white shadow-sm disabled:opacity-40"
             >
               <Check className="h-4 w-4" />
-              <span>记入今日</span>
+              <span>{editing ? '保存修改' : '记入今日'}</span>
             </button>
           </div>
         </div>

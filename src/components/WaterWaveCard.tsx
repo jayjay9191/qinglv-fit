@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, Coffee, Droplets, Leaf, RotateCcw, X } from 'lucide-react';
+import { Check, ChevronDown, Coffee, Droplets, Leaf, RotateCcw, X } from 'lucide-react';
 import { DRINK_META } from '../data/presets';
-import type { DrinkType } from '../types';
+import type { DrinkType, WaterEntry } from '../types';
 import { playSuccess, playTick, playWaterDrop, triggerHaptic } from '../utils/sound';
 import { RollingNumber } from './RollingNumber';
 import { TactileRuler } from './TactileRuler';
@@ -9,10 +9,11 @@ import { TactileRuler } from './TactileRuler';
 interface WaterWaveCardProps {
   waterMl: number;
   targetMl: number;
-  hasLogs: boolean;
+  logs: WaterEntry[];
   soundEnabled: boolean;
   onAdd: (ml: number, drinkType: DrinkType) => void;
   onUndo: () => void;
+  onShowLogs: () => void;
 }
 
 interface FluidBubble {
@@ -28,23 +29,28 @@ interface FluidBubble {
 export function WaterWaveCard({
   waterMl,
   targetMl,
-  hasLogs,
+  logs,
   soundEnabled,
   onAdd,
-  onUndo,
+  onUndo, onShowLogs,
 }: WaterWaveCardProps) {
+  const hasLogs = logs.length>0;
+  const [expanded,expand] = useState(false);
+  const wake = useRef<() => void>(() => {});
+
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const targetRatioRef = useRef(0);
   const splashRef = useRef<(normX: number, strength: number, spawnBubbles: number) => void>(() => {});
-  const [recentBadge, setRecentBadge] = useState<string | null>(null);
   const [floatPop, setFloatPop] = useState<{ id: number; text: string; left: string } | null>(null);
   const badgeTimerRef = useRef<number | null>(null);
   const [drinkSheet, setDrinkSheet] = useState<'tea' | 'coffee' | null>(null);
   const [drinkMl, setDrinkMl] = useState(500);
 
-  const pct = Math.min(100, Math.round((waterMl / Math.max(1, targetMl)) * 100));
-  targetRatioRef.current =
-    waterMl <= 0 ? 0 : Math.min(0.82, Math.max(0.14, (waterMl / Math.max(1, targetMl)) * 0.76));
+  const pct = Math.min(100, Math.floor((waterMl / Math.max(1, targetMl)) * 100));
+  useEffect(() => {
+    targetRatioRef.current = waterMl <= 0 ? 0 : Math.min(0.82, Math.max(0.14, (waterMl / Math.max(1, targetMl)) * 0.76));
+    wake.current();
+  }, [waterMl, targetMl]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -52,6 +58,7 @@ export function WaterWaveCard({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const N = 40;
     const yOff = new Float32Array(N);
     const vel = new Float32Array(N);
@@ -80,6 +87,7 @@ export function WaterWaveCard({
     ro.observe(canvas);
 
     splashRef.current = (normX: number, strength: number, spawnCount: number) => {
+      if (motion.matches) return;
       const idx = Math.max(1, Math.min(N - 2, Math.round(normX * (N - 1))));
       vel[idx] += strength;
       vel[idx - 1] += strength * 0.55;
@@ -104,6 +112,11 @@ export function WaterWaveCard({
     let lastTime = performance.now();
 
     const render = (now: number) => {
+      if (motion.matches || !visible || (!targetRatioRef.current && level < 0.001 && levelVel <= 0)) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        rafId = 0;
+        return;
+      }
       const dt = Math.min(0.033, (now - lastTime) / 1000);
       lastTime = now;
       const t = now * 0.001;
@@ -241,8 +254,25 @@ export function WaterWaveCard({
       rafId = requestAnimationFrame(render);
     };
 
-    rafId = requestAnimationFrame(render);
+    let visible = true;
+    const resume = () => {
+      if (!rafId && visible && !motion.matches) {
+        lastTime = performance.now();
+        rafId = requestAnimationFrame(render);
+      }
+    };
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      resume();
+    });
+    observer.observe(canvas);
+    motion.addEventListener('change', resume);
+    wake.current = resume;
+    resume();
     return () => {
+      observer.disconnect();
+      motion.removeEventListener('change', resume);
+      if (badgeTimerRef.current) window.clearTimeout(badgeTimerRef.current);
       cancelAnimationFrame(rafId);
       ro.disconnect();
     };
@@ -253,22 +283,17 @@ export function WaterWaveCard({
     const effective = Math.round(ml * meta.factor);
     const nextMl = waterMl + effective;
     onAdd(ml, type);
+    if (expanded) onShowLogs();
     const strength = ml >= 500 ? -11.5 : -7.5;
     splashRef.current(normX, strength, ml >= 500 ? 7 : 5);
 
     if (badgeTimerRef.current) window.clearTimeout(badgeTimerRef.current);
-    const label =
-      type === 'water'
-        ? `+${effective} ml`
-        : `+${effective} ml · ${meta.label}${Math.round(meta.factor * 100)}%`;
-    setRecentBadge(label);
     setFloatPop({
       id: Date.now(),
       text: `+${effective}ml`,
       left: `${Math.round(normX * 100)}%`,
     });
     badgeTimerRef.current = window.setTimeout(() => {
-      setRecentBadge(null);
       setFloatPop(null);
     }, 1500);
 
@@ -309,33 +334,27 @@ export function WaterWaveCard({
                   pct >= 100 ? 'animate-pop' : ''
                 }`}
               >
-                <Droplets className="h-4 w-4" />
+                <Droplets key={waterMl} className="fit-drop h-4 w-4" />
               </span>
-              <div>
-                <div className="flex items-baseline gap-1.5">
+              <button type="button" className="tactile text-left" disabled={!hasLogs}
+                aria-expanded={hasLogs && expanded} onClick={()=>{playTick(soundEnabled);if(!expanded) onShowLogs();expand(!expanded)}}>
+                <span className="flex items-baseline gap-1.5">
                   <RollingNumber
                     value={waterMl}
                     className="mono text-2xl font-bold tracking-tight text-[#111318]"
                   />
                   <span className="mono text-xs text-[#6B7280]">/ {targetMl} ml</span>
-                </div>
-                <div className="mt-0.5 text-[11px] font-medium text-[#596273]">
-                  {pct >= 100
-                    ? '水合满格 · 21 点后小口润喉即可'
-                    : `距 30ml/kg 基准还差 ${Math.max(0, targetMl - waterMl)} ml`}
-                </div>
-              </div>
+                </span>
+                <span className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-slate-600">
+                  {hasLogs ? <>
+                    <span key={logs[0].id} className="fit-arrive mono">上次 {logs[0].time} · {pct>=100 ? "已达标" : "还差 "+(targetMl-waterMl)+" ml"}</span>
+                    <ChevronDown size={13} className={expanded?'rotate-180 transition-transform':'transition-transform'}/>
+                  </> : '点下方记录第一杯'}
+                </span>
+              </button>
             </div>
 
             <div className="flex items-center gap-1.5">
-              {recentBadge && (
-                <span
-                  key={recentBadge + waterMl}
-                  className="animate-pop mono rounded-full bg-[#0EA5E9] px-2 py-0.5 text-[10px] font-semibold text-white"
-                >
-                  {recentBadge}
-                </span>
-              )}
               <span
                 className={`mono inline-flex items-center gap-0.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold backdrop-blur-sm ${
                   pct >= 100
@@ -356,11 +375,13 @@ export function WaterWaveCard({
                 <button
                   type="button"
                   onClick={() => {
+                    setFloatPop(null);
+                    if (logs.length===1) expand(false);
                     onUndo();
                     splashRef.current(0.85, 5.5, 0);
                   }}
                   aria-label="撤回上一杯"
-                  className="hw-btn flex h-7 w-7 items-center justify-center rounded-full text-[#6B7280] hover:text-[#111318]"
+                  className="hw-btn flex h-9 w-9 items-center justify-center rounded-full text-[#6B7280] hover:text-[#111318]"
                 >
                   <RotateCcw className="h-3 w-3" />
                 </button>
@@ -368,6 +389,19 @@ export function WaterWaveCard({
             </div>
           </div>
 
+          {hasLogs && expanded && <div className="fit-arrive mt-2 rounded-2xl bg-white/85 p-2.5 text-xs">
+            <div className="mb-2 flex justify-between font-medium text-sky-900">
+              <span>饮水记录 · {logs.length} 次</span>
+              <span>最近优先</span>
+            </div>
+            <ol className="max-h-32 divide-y divide-sky-900/5 overflow-y-auto overscroll-contain">
+              {logs.map(log=><li key={log.id} className="fit-arrive mono flex items-center gap-3 py-2">
+                <span className="text-slate-500">{log.time}</span>
+                {DRINK_META[log.drinkType]?.label || '饮水'}
+                <span className="ml-auto font-semibold">{log.ml ?? log.effectiveMl} ml</span>
+              </li>)}
+            </ol>
+          </div>}
           <div className="mt-3.5 grid grid-cols-4 gap-2">
             <button
               type="button"
@@ -435,7 +469,7 @@ export function WaterWaveCard({
                   {drinkSheet === 'tea' ? '无糖茶饮' : '冰美式 / 黑咖啡'}
                 </h3>
                 <div className="mono text-[11px] text-[#6B7280]">
-                  补水系数 {Math.round(DRINK_META[drinkSheet].factor * 100)}% · 按实际容量折算
+                  按实际饮用量记录
                 </div>
               </div>
               <button

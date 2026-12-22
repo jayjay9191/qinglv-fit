@@ -1,5 +1,12 @@
+import { CoachCheck } from './CoachCheck';
+import { sampleLabel } from '../utils/progression.ts';
+import { Journey, MealChoice, WorkoutChoice, PlanReceipt } from './CoachJourney';
+import { BottomSheet } from './BottomSheet';
+import { goalBounds } from '../utils/science';
+import { scenes, totals } from '../utils/plans';
 import { useMemo, useState } from 'react';
 import {
+  ChevronDown,
   Bot,
   CalendarDays,
   Check,
@@ -9,10 +16,10 @@ import {
   Zap,
 } from 'lucide-react';
 import { WORKOUT_MODES } from '../data/presets';
-import type { ActivePlan, AppSettings, PlanPatch } from '../types';
+import type { ActivePlan, AppSettings, Feeling, PlanPatch } from '../types';
 import {
   askCoachLLM,
-  getCoachBlueprints,
+
   getTodaySchedule,
   type CoachActionCard,
   type CoachInput,
@@ -35,9 +42,13 @@ interface CoachSheetProps {
   onClose: () => void;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onApplyPlanPatch: (patch: PlanPatch, review?: boolean) => void;
+  onPrepare: (session:import('../types').DayScheduleItem)=>void;
+  onLogPlan: (m: import('../types').MealPlanItem) => void;
   onQuickWater: (ml: number) => void;
   onOpenMeal: () => void;
   onUndoReview: () => void;
+  onCheck:(v:import('../types').CheckIn)=>void;
+  onFeeling: (value?: Feeling) => void;
 }
 
 interface ChatMsg {
@@ -58,13 +69,19 @@ const SEV_STYLE: Record<
 };
 
 const QUICK_QUESTIONS = [
+  '我现在该做什么？',
+  '今天复盘',
+  '这周怎么样，下周怎么做？',
+  '为什么不掉秤？',
   '根据记录调整计划',
-  '下顿食堂吃啥？',
+  '下顿吃什么？',
   '今天怎么训练？',
+  '下次训练怎么进阶？',
 ];
 
 function summarizePatch(patch: PlanPatch): string[] {
   const out: string[] = [];
+  if (patch.scene) out.push(scenes[patch.scene]);
   if (patch.title) out.push(`方案：${patch.title}`);
   if (patch.kcalTarget) out.push(`热量 ${patch.kcalTarget} kcal`);
   if (patch.proteinTarget) out.push(`蛋白 ${patch.proteinTarget}g`);
@@ -86,9 +103,9 @@ export function CoachSheet({
   onClose,
   onUpdateSettings,
   onApplyPlanPatch,
-  onQuickWater,
+  onQuickWater, onLogPlan, onPrepare,
   onOpenMeal,
-  onUndoReview,
+  onUndoReview, onCheck, onFeeling,
 }: CoachSheetProps) {
   const [tab, setTab] = useState<CoachTab>(initialTab);
   const [wasOpen, setWasOpen] = useState(open);
@@ -97,7 +114,7 @@ export function CoachSheet({
       id: 'init',
       role: 'assistant',
       content:
-        '我会结合近两周记录回答。调整建议在「动态计划」里，确认后才生效。',
+        '我会结合四周体重趋势、近期饮食和训练记录回答。调整建议在「动态计划」里，确认后才生效。',
     },
   ]);
   const { review } = coachInput;
@@ -110,7 +127,7 @@ export function CoachSheet({
     if (open) setTab(initialTab);
   }
 
-  const blueprints = useMemo(() => getCoachBlueprints(coachInput.science), [coachInput.science]);
+  const total = totals(activePlan.mealPlan);
   const { dayLabel } = useMemo(
     () => getTodaySchedule(activePlan.weekSchedule),
     [activePlan.weekSchedule]
@@ -126,6 +143,13 @@ export function CoachSheet({
   };
 
   const applyPatchWithFeedback = (patch: PlanPatch, msgId?: string) => {
+    const bounds=goalBounds(coachInput.science);
+    for (const key of Object.keys(bounds) as (keyof typeof bounds)[]) {
+      const n=patch[key], [min,max]=bounds[key];
+      if (n!==undefined && (!Number.isInteger(n) || n<min || n>max)) {
+        showToast('超出当前应用范围 ' + min + '–' + max + '，未修改'); return;
+      }
+    }
     onApplyPlanPatch(patch);
     playSuccess(settings.soundEnabled);
     triggerHaptic([12, 25, 14]);
@@ -189,33 +213,19 @@ export function CoachSheet({
     }
   };
 
-  const scoreColor =
-    snapshot.score >= 85 ? '#059669' : snapshot.score >= 65 ? '#D97706' : '#DC2626';
-
   return (
-    <div
-      className="animate-fade-in fixed inset-0 z-50 flex items-end justify-center bg-black/30 backdrop-blur-[3px]"
-      onClick={onClose}
-    >
-      <div
-        className="animate-sheet-up pb-safe flex max-h-[88vh] w-full max-w-[430px] flex-col rounded-t-[28px] border-t border-black/[0.06] bg-white shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="pt-2.5 pb-1">
-          <div className="mx-auto h-1 w-10 rounded-full bg-black/10" />
-        </div>
-
+    <BottomSheet label="轻律私教" onClose={onClose}>
         <div className="flex items-center justify-between px-4 pb-2.5 pt-1">
           <div className="flex items-center gap-3">
             <CoachAvatar mood={snapshot.bannerSeverity} size={46} />
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-sm font-bold text-[#111318]">铁律 AI 私教</h3>
+                <h3 className="text-sm font-bold text-[#111318]">轻律 AI 私教</h3>
                 <span
                   className="mono rounded-full px-2 py-0.5 text-[10px] font-bold"
-                  style={{ color: scoreColor, backgroundColor: `${scoreColor}16` }}
+                  style={{color:"#047857",backgroundColor:"#ecfdf5"}}
                 >
-                  执行分 {snapshot.score}
+                  {scenes[settings.scene ?? "home"]}
                 </span>
               </div>
               <div className="text-[11px] text-[#6B7280]">
@@ -235,7 +245,8 @@ export function CoachSheet({
         </div>
 
         <div className="px-4 pb-3">
-          <div className="grid grid-cols-4 rounded-full bg-[#F3F4F7] p-1">
+          <div className="fit-segments">
+            <span aria-hidden style={{transform: 'translateX('+ ['weekly', 'plan', 'blueprint', 'ask'].indexOf(tab)*100 +'%)'}}/>
             {(
               [
                 ['weekly', '动态计划'],
@@ -251,9 +262,8 @@ export function CoachSheet({
                   playTick(settings.soundEnabled);
                   setTab(k);
                 }}
-                className={`rounded-full py-2 text-xs font-semibold transition-colors ${
-                  tab === k ? 'bg-white text-[#111318] shadow-xs' : 'text-[#6B7280]'
-                }`}
+                aria-pressed={tab===k}
+                className="relative flex h-9 items-center justify-center gap-1 text-xs font-semibold text-slate-500 aria-pressed:text-emerald-800"
               >
                 {label}
               </button>
@@ -261,7 +271,7 @@ export function CoachSheet({
           </div>
         </div>
 
-        <div key={tab} className="no-scrollbar flex-1 overflow-y-auto px-4 pb-4">
+        <div key={tab} className="fit-content no-scrollbar flex-1 overflow-y-auto overscroll-contain px-4 pb-4">
           {tab === 'plan' && (
             <div className="space-y-2.5">
               {snapshot.cards.map((card) => {
@@ -285,13 +295,19 @@ export function CoachSheet({
                       </span>
                     </div>
 
-                    <div className="mono mt-1 text-[10px] text-[#6B7280]">{card.citation}</div>
+                    <div className="mt-1 text-[11px] text-[#596273]">{card.citation}
+                      {card.domain!=='diet' && <a className="ml-2 text-emerald-800 underline" target="_blank" rel="noreferrer"
+                        href={card.domain==='workout'?'https://www.who.int/europe/news-room/fact-sheets/item/physical-activity/':'https://www.nhc.gov.cn/xcs/c100123/202404/c30d31cb877749ce94ce23d2c55ad973/files/1733220375762_77083.pdf#page=26'}>指南 ↗</a>}
+                    </div>
                     <p className="mt-1.5 text-xs leading-relaxed text-[#374151]">{card.verdict}</p>
+                    {coachInput.isToday && card.domain==='diet' ?
+                      <div className="mt-2"><MealChoice key={coachInput.today.date+coachInput.today.meals.length} input={coachInput} log={onLogPlan}/></div> :
                     <div className="mt-2 rounded-xl bg-white/80 px-3 py-2">
                       <span className="text-[11px] font-semibold" style={{ color: st.text }}>
                         {card.task}
                       </span>
-                    </div>
+                    </div>}
+                    {coachInput.isToday && card.domain==='workout' && <div className="mt-2"><WorkoutChoice key={JSON.stringify([coachInput.schedule,review.training.pool])} input={coachInput} prepare={onPrepare}/></div>}
 
                     {card.actionLabel && card.actionPayload && (
                       <button
@@ -337,29 +353,32 @@ export function CoachSheet({
                   <div>
                     <div className="text-[#6B7280]">进食窗</div>
                     <div className="font-bold text-[#D97706]">
-                      {settings.eatStartHour}–{settings.eatEndHour}点
+                      {settings.fastingEnabled ? settings.eatStartHour+'–'+settings.eatEndHour+'点' : '不限'}
                     </div>
                   </div>
                 </div>
 
                 <div className="mt-2.5 space-y-1">
-                  {activePlan.mealPlan.map((m) => (
-                    <div
-                      key={m.slot}
-                      className="flex items-center justify-between rounded-lg bg-white px-2.5 py-1.5 text-[11px]"
-                    >
-                      <span className="shrink-0 font-semibold text-[#111318]">{m.slot}</span>
-                      <span className="mx-2 truncate text-[#4B5563]">{m.suggestion}</span>
-                      <span className="mono shrink-0 font-semibold text-[#059669]">{m.kcal}</span>
-                    </div>
-                  ))}
+                  {activePlan.mealPlan.length ? <>
+                    <div className="flex justify-between py-1 text-xs font-bold"><span>全天参考</span><span>{total.kcal} kcal · 蛋白 {total.protein}g</span></div>
+                    {activePlan.mealPlan.map(m=><div key={m.slot} className="fit-arrive rounded-xl bg-white p-2.5 text-xs">
+                      <div className="flex justify-between font-semibold"><span>{m.slot} {coachInput.isToday && (coachInput.today.meals.some(entry=>entry.name===m.slot+' · '+m.suggestion) ?
+                        <span className="ml-1 inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2 py-1 text-emerald-800"><Check size={13}/>已记</span>
+                        : <button className="tactile ml-1 rounded-lg bg-emerald-50 px-2 py-1 text-emerald-800"
+                        onClick={()=>onLogPlan(m)}>＋记这餐</button>)}</span><span className="text-emerald-700">{m.kcal} kcal · {m.protein}g</span></div>
+                      <p className="mt-1 flex flex-wrap gap-x-2 leading-5 text-gray-600">
+                        {m.suggestion.split(' · ').map((text,i)=><span key={i}>{text}</span>)}
+                      </p>
+                    </div>)}
+                    <p className="py-1 text-[11px] leading-4 text-gray-500">按可食部估算，肉菜默认生重，熟食按标注。油已计入。记餐后点记录可改份量。</p>
+                  </> : <p className="text-xs leading-5">目前食材组合无法同时匹配热量和蛋白目标。可自行记录，或在档案里调整偏好。</p>}
                 </div>
                 <div className="mt-2 text-[10px] text-[#6B7280]">
                   补水节奏：{activePlan.waterSchedule}
                 </div>
 
                 <div className="mt-2.5 space-y-1 border-t border-black/[0.06] pt-2.5">
-                  {activePlan.weekSchedule.map((item) => {
+                  {(coachInput.schedule??activePlan.weekSchedule).map((item) => {
                     const isTodayRow = item.day === dayLabel;
                     return (
                       <div
@@ -388,49 +407,18 @@ export function CoachSheet({
                 </div>
               </div>
 
-              <div className="text-xs font-bold text-[#111318]">
-                私教一键重设整套计划（直接修改本页参数）
-              </div>
-              <div className="space-y-2.5">
-                {blueprints.map((bp) => {
-                  const isCurrent = activePlan.title === bp.patch.title;
-                  return (
-                    <div
-                      key={bp.id}
-                      className="rounded-2xl border border-black/[0.07] bg-[#F5F6F9] p-3.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-[#111318]">{bp.patch.title}</span>
-                        <span className="mono shrink-0 rounded-full bg-[#FEF3C7] px-2 py-0.5 text-[10px] font-semibold text-[#B45309]">
-                          {bp.badge}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-[11px] text-[#6B7280]">{bp.desc}</p>
-                      <div className="mono mt-2 flex flex-wrap gap-1.5 text-[10px] text-[#374151]">
-                        <span className="rounded bg-white px-2 py-0.5">{bp.patch.kcalTarget} kcal</span>
-                        <span className="rounded bg-white px-2 py-0.5">蛋 {bp.patch.proteinTarget}g</span>
-                        <span className="rounded bg-white px-2 py-0.5">水 {bp.patch.waterTarget}ml</span>
-                        <span className="rounded bg-white px-2 py-0.5">每周 {bp.patch.weeklyWorkoutTarget} 练</span>
-                        <span className="rounded bg-white px-2 py-0.5">
-                          {bp.patch.eatStartHour}–{bp.patch.eatEndHour}点
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => applyPatchWithFeedback(bp.patch)}
-                        className={`tactile mt-2.5 flex h-9 w-full items-center justify-center gap-1.5 rounded-xl text-xs font-semibold ${
-                          isCurrent
-                            ? 'bg-white text-[#059669] ring-1 ring-[#10B981]/35'
-                            : 'bg-[#10B981] text-white shadow-xs'
-                        }`}
-                      >
-                        {isCurrent ? <Check className="h-3.5 w-3.5" /> : <Zap className="h-3.5 w-3.5" />}
-                        <span>{isCurrent ? '当前方案 · 重新同步参数' : '一键写入网页计划'}</span>
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
+              <details className="rounded-2xl bg-slate-50 px-3 text-xs leading-5 text-slate-600">
+                <summary className="cursor-pointer py-3 font-semibold text-emerald-800">怎么练 · 看强度和组数</summary>
+                <div className="fit-arrive space-y-2 pb-3">
+                  <p>力量日可从每个动作 1 组、每组 8–12 次起步，先做熟悉的动作。疲劳时休息，有疼痛就停下。</p>
+                  <p>快走或骑车时，能交谈但难以唱歌，大致是中等强度。</p>
+                  <p>本周计划共 {(coachInput.schedule??activePlan.weekSchedule).reduce((n,d)=>n+d.minutes,0)} 分钟，含力量练习。成人每周可逐步向 150–300 分钟中等强度有氧和至少 2 天肌力训练靠近。日常活动也可计入。</p>
+                  <div className="flex gap-4 font-medium text-emerald-800 underline">
+                    <a href="https://www.cdc.gov/physical-activity-basics/adding-adults/what-counts.html" target="_blank" rel="noreferrer">CDC 强度与组数 ↗</a>
+                    <a href="https://www.who.int/europe/news-room/fact-sheets/item/physical-activity/" target="_blank" rel="noreferrer">WHO 活动指南 ↗</a>
+                  </div>
+                </div>
+              </details>
             </div>
           )}
 
@@ -438,18 +426,68 @@ export function CoachSheet({
             <div className="space-y-3 pb-1">
               <div className="flex items-center justify-between">
                 <h4 className="text-base font-bold">{review.held ? '本轮观察中' : review.patch ? '建议微调' : '先按原计划执行'}</h4>
-                <span className="text-[11px] text-[#596273]">截至昨日 · 近两周</span>
+                <span className="text-[11px] text-[#596273]">截至昨日 · 两周对比</span>
               </div>
+              <Journey input={coachInput} plan={activePlan}/>
+              {coachInput.isToday && <CoachCheck input={coachInput} save={onCheck} update={onUpdateSettings}/>}
+              {!!review.strength.length && <details className="group rounded-2xl bg-slate-50 px-3 text-xs text-slate-700">
+                <summary className="flex min-h-11 cursor-pointer items-center gap-2">
+                  <b className="shrink-0">力量进阶</b>
+                  <span className="ml-auto truncate text-emerald-800">{review.strength[0].name} · {review.strength[0].action}</span>
+                  <span className="transition-transform group-open:rotate-90">›</span>
+                </summary>
+                <div className="fit-arrive space-y-2 pb-3 leading-5">
+                  {review.strength.map((p,index)=><div key={p.name} className="rounded-xl bg-white p-3">
+                    <div className="flex justify-between gap-2"><b className="truncate">{p.name}</b><strong className="shrink-0 text-emerald-800">{p.action}</strong></div>
+                    {p.samples.slice(0,4).reverse().map(s=><div key={s.day} className="mono flex justify-between gap-1 text-[11px] text-slate-600">
+                      <span>{s.day.slice(5).replace('-','/')}</span><span>{sampleLabel(s)}</span>
+                      <span>{s.feedback||(s.hard?'吃力':s.easy?'轻松':s.moderate?'适中':'—')}</span>
+                    </div>)}
+                    {p.comparison && <p className="mt-1 rounded-lg bg-emerald-50 px-2 py-1 text-emerald-900">{p.comparison}</p>}
+                    {!review.strength.slice(0,index).some(prev=>prev.reason===p.reason) && <p className="mt-1">{p.reason}</p>}
+                  </div>)}
+                  <p className="text-[11px]">展示近 28 天最近四个训练日。若前 4 周有同负重同组数记录，则对比总次数。优先看每组余力，未填参考整场感受。轻律仅在连续两次同量且有余力时建议试调一个动作，加量后观察 7 天。不必练到力竭，疼痛时停练。<a className="underline" href="https://acsm.org/resistance-training-guidelines-update-2026/" target="_blank" rel="noreferrer">ACSM 训练原则 ↗</a></p>
+                </div>
+              </details>}
+              <div className="flex items-center justify-between gap-1 text-xs">
+                <span className="text-[#596273]">{coachInput.isToday ? '今天状态' : coachInput.today.date.slice(5) + ' 状态'}</span>
+                {(['轻松', '一般', '疲劳', '很饿'] as const).map(feeling => {
+                  const picked = coachInput.today.feeling === feeling;
+                  return <button type="button" key={feeling} aria-pressed={picked}
+                    className={'fit-choice tactile h-9 flex-1 rounded-xl font-medium ' + (picked ? 'bg-[#D9F7E9] text-[#046746]' : 'bg-[#F5F6F9] text-[#596273]')}
+                    onClick={() => { triggerHaptic(7); onFeeling(picked ? undefined : feeling); }}>{feeling}</button>;
+                })}
+              </div>
+              {coachInput.today.feeling && <p role="status" key={coachInput.today.feeling} className="fit-arrive text-xs leading-relaxed text-[#047857]">
+                {coachInput.today.feeling === '疲劳' ? '留出恢复时间，今天不追加训练。'
+                  : coachInput.today.feeling === '很饿' ? '先核对有没有漏记，下一餐照常安排。' : '按原节奏继续，完成后再打卡。'}
+              </p>}
               <div className="divide-y divide-black/5 rounded-2xl bg-[#F5F6F9] px-3">
-                {review.rows.map(row => (
-                  <div key={row.label} className="flex items-center justify-between gap-2 py-3">
-                    <div>
-                      <div className="text-xs font-semibold">{row.label}</div>
-                      <div className="mt-1 text-[11px] text-[#596273]">{row.detail}</div>
+                {review.rows.map((row,i) => {
+                  const data=review.evidence[i];
+                  return <details key={row.label} name="review-metric" className="group">
+                    <summary className="flex cursor-pointer list-none items-center justify-between gap-2 py-3">
+                      <div>
+                        <div className="text-xs font-semibold">{row.label}</div>
+                        <div className="mt-1 text-[11px] text-[#596273]">{row.detail}</div>
+                      </div>
+                      <span className="flex shrink-0 items-center gap-1 text-sm font-bold tabular-nums">{row.value}
+                        <ChevronDown size={14} className="text-slate-500 transition-transform group-open:rotate-180"/>
+                      </span>
+                    </summary>
+                    <div className="fit-arrive pb-3 text-[11px] text-slate-600">
+                      {review.ranges.map((start,w)=><div key={start}>
+                        <div className="mb-1 flex justify-between"><span>{w?'近 7 天':'前 7 天'} · {start} 起</span><span>{data.unit}</span></div>
+                        <div className="mb-2 grid grid-cols-7 gap-1">
+                          {data.values.slice(w*7,w*7+7).map((value,day)=>
+                            <span key={day} style={{animationDelay:day*26+'ms'}} className={'fit-arrive mono rounded-md py-1.5 text-center font-semibold '+
+                              (value==='—'?'text-slate-400':!Number.isFinite(Number(value))?'bg-amber-50 text-amber-800':w?'bg-emerald-100 text-emerald-900':'bg-white text-slate-700')}>{value}</span>)}
+                        </div>
+                      </div>)}
+                      <p className="leading-5">{data.hint}</p>
                     </div>
-                    <span className="shrink-0 text-sm font-bold tabular-nums">{row.value}</span>
-                  </div>
-                ))}
+                  </details>;
+                })}
               </div>
               <div className="space-y-1 text-xs leading-relaxed text-[#4B5563]">
                 {review.notes.map(note => <p key={note}>{note}</p>)}
@@ -457,6 +495,7 @@ export function CoachSheet({
               {review.patch && (
                 <div className="space-y-2 rounded-2xl bg-[#ECFDF5] p-3">
                   {review.changes.map(change => <p key={change} className="break-words text-xs font-semibold leading-relaxed text-[#065F46]">{change}</p>)}
+                  <PlanReceipt input={coachInput}/>
                   <button type="button" className="tactile h-11 w-full rounded-xl bg-[#047857] text-sm font-semibold text-white"
                     onClick={() => {
                       onApplyPlanPatch(review.patch!, true);
@@ -471,11 +510,25 @@ export function CoachSheet({
                 </button>
               )}
               <details className="text-[11px] leading-relaxed text-[#596273]">
-                <summary className="py-2">如何判断与调整</summary>
-                近 7 天与此前 7 天比较。饮食均值只用每天至少两餐的记录，排除带标记的示例和放纵日。两周各称重至少 3 天才比较均值。
-                若周均下降超过 0.9 kg 且两周各有至少 5 天多餐记录，近周均值达到目标的 90%，可建议增加 100 kcal。两周都有训练但均未达标且合计至少 3 天时，按训练日时长中位数缩短课程。
+                <summary className="py-2 text-xs font-semibold">我的偏好 · 饮食与训练时间</summary>
+                <label className="block text-xs">换餐时避开（多个用逗号隔开）
+                  <input className="fit-field" placeholder="如：香菜、牛奶" maxLength={60} value={settings.avoidFoods || ''}
+                    onChange={e => onUpdateSettings({ avoidFoods: e.target.value })} />
+                </label>
+                <label className="mt-2 block text-xs">方便训练的时间
+                  <select className="fit-field" value={settings.workoutTime || ''} onChange={e => onUpdateSettings({ workoutTime: e.target.value })}>
+                    <option value="">按最近记录{review.usualTime && ' · ' + review.usualTime}</option>
+                    {['早上','中午','下午','晚上'].map(t => <option key={t}>{t}</option>)}
+                  </select>
+                </label>
+                <p className="mt-2">换餐按菜名匹配，不用于过敏原判断。联网提问时会附上偏好和状态。</p>
+              </details>
+              <details className="text-[11px] leading-relaxed text-[#596273]">
+                <summary className="py-2">轻律如何判断与调整</summary>
+                近 7 天与此前 7 天比较。饮食均值只用间隔至少 90 分钟的多餐记录，排除带标记的示例和弹性日。两周各称重至少 3 天才比较均值。
+                以下阈值是应用规则。连续两周达到阶段界线后建议维持。四周均重极差不超过 0.4 kg 时先复核份量。仅在校准通过、训练稳定、恢复良好且记录支持时可选下调 50–100 kcal，不低于公式建议，28 天内不重复下调。近周两次疲劳，恢复后可缩至 10 分钟。没有动作进阶时，连续两周完成训练且近周至少两次训练日感觉轻松，记录足够且无恢复警示时，可在时长上限内给一节课加 5 分钟。蛋白日均与目标相差 5g 以内不建议换餐。若周均下降超过 0.9 kg 或前周均重的 1% 且两周各有至少 5 天多餐记录，近周均值达到目标的 90%，减脂期可建议增加最多 100 kcal，止于估算维持量。两周都有训练但均未达标且合计至少 3 天时，按训练日时长中位数缩短课程。
                 饮食记录蛋白低于目标时，优先从已记餐食中选择热量相近、蛋白更高的一餐。以上为应用规则，非医疗处方。参考
-                <a href="https://www.cdc.gov/healthy-weight-growth/losing-weight/index.html" target="_blank" rel="noreferrer" className="text-[#047857] underline">CDC 体重管理指南</a>。
+                <a href="https://www.cdc.gov/healthy-weight-growth/losing-weight/" target="_blank" rel="noreferrer" className="text-[#047857] underline">CDC 体重管理指南</a>。
               </details>
               <button type="button" className="tactile h-10 w-full rounded-xl bg-[#F5F6F9] text-xs font-semibold text-[#047857]"
                 onClick={() => setTab('blueprint')}>查看当前餐单与周安排</button>
@@ -519,7 +572,7 @@ export function CoachSheet({
                       {m.role === 'assistant' && (
                         <div className="mb-1 flex items-center gap-1 text-[10px] font-semibold text-[#D97706]">
                           {hasApiKey ? <Sparkles className="h-3 w-3" /> : <Bot className="h-3 w-3" />}
-                          <span>{hasApiKey ? 'AI 铁律私教' : '本地科学引擎'}</span>
+                          <span>{hasApiKey ? 'AI 轻律私教' : '本地科学引擎'}</span>
                         </div>
                       )}
                       <div>{m.content}</div>
@@ -569,7 +622,7 @@ export function CoachSheet({
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') sendQuestion(draft);
                   }}
-                  placeholder="输入指令直接改计划，如：热量改1600 喝水2800"
+                  placeholder="问下顿吃什么，或输入「切换到在校」"
                   className="flex-1 rounded-xl border border-black/[0.08] bg-[#F5F6F9] px-3 py-2 text-xs text-[#111318] placeholder-[#9CA3AF] outline-none focus:bg-white focus:border-[#10B981]"
                 />
                 <button
@@ -591,7 +644,6 @@ export function CoachSheet({
             {toast}
           </div>
         )}
-      </div>
-    </div>
+    </BottomSheet>
   );
 }

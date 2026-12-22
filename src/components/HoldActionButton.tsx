@@ -26,6 +26,7 @@ export function HoldActionButton({
   const rafRef = useRef<number | null>(null);
   const startRef = useRef<number | null>(null);
   const doneRef = useRef(false);
+  const resetRef = useRef<number | null>(null);
 
   const stop = useCallback(() => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
@@ -35,7 +36,7 @@ export function HoldActionButton({
   }, []);
 
   const start = useCallback(() => {
-    if (disabled) return;
+    if (disabled || startRef.current !== null || resetRef.current !== null) return;
     doneRef.current = false;
     startRef.current = performance.now();
 
@@ -49,10 +50,11 @@ export function HoldActionButton({
         playSuccess(soundEnabled);
         triggerHaptic([12, 30, 18]);
         onComplete();
-        setTimeout(() => {
+        resetRef.current = window.setTimeout(() => {
+          resetRef.current = null;
           setPopped(false);
           setProgress(0);
-        }, 360);
+        }, 580);
         return;
       }
       rafRef.current = requestAnimationFrame(tick);
@@ -61,13 +63,24 @@ export function HoldActionButton({
     rafRef.current = requestAnimationFrame(tick);
   }, [disabled, durationMs, onComplete, soundEnabled]);
 
-  useEffect(() => () => stop(), [stop]);
+  useEffect(() => () => {
+    stop();
+    if (resetRef.current !== null) window.clearTimeout(resetRef.current);
+  }, [stop]);
 
   return (
     <button
       type="button"
       disabled={disabled}
-      onPointerDown={start}
+      onPointerDown={e => { if (e.isPrimary && e.button === 0) start(); }}
+      onKeyDown={e => {
+        if (e.key === ' ' || e.key === 'Enter') {
+          e.preventDefault();
+          if (!e.repeat) start();
+        }
+      }}
+      onKeyUp={e => { if (e.key === ' ' || e.key === 'Enter') stop(); }}
+      onBlur={stop}
       onPointerUp={stop}
       onPointerLeave={stop}
       onPointerCancel={stop}
@@ -91,7 +104,13 @@ export function HoldActionButton({
           style={{ left: `${progress * 100}%` }}
         />
       )}
-      <span className="relative z-10 flex items-center justify-center gap-1.5">{children}</span>
+      <span className={'relative z-10 flex items-center justify-center gap-1.5 ' + (popped ? 'invisible' : '')}>{children}</span>
+      {popped && <span className="absolute inset-0 z-10 flex items-center justify-center">
+        <svg width="24" height="24" viewBox="0 0 24 24" aria-label="完成">
+          <path d="M4 12.5 9.5 18 20 6" fill="none" stroke="currentColor" strokeWidth="2.6"
+            strokeLinecap="round" strokeLinejoin="round" className="fit-trace" pathLength="1" />
+        </svg>
+      </span>}
     </button>
   );
 }
