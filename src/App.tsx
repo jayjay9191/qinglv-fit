@@ -855,7 +855,7 @@ export default function App() {
         onAddPreset={store.addPreset}
       />
 
-      <CoachSheet
+      <CoachSheet key={selectedDate}
         onPrepare={session=>{
           setPrepared({key:workoutKey,session});
           setCoachOpen(false);setTab('today');

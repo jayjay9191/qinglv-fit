@@ -1,3 +1,4 @@
+import { BottomSheet } from './BottomSheet';
 import { useMemo, useState } from 'react';
 import {
   Check,
@@ -120,7 +121,17 @@ export function WorkoutCard({ date, plan, trainingOptions, sore, poorSleep, reco
     setLifts(w.lifts ?? []);
     setDrawerOpen(true);
   };
+  const [confirmDiscard,askDiscard]=useState(false);
+  const requestClose=()=>{
+    const changed=editing
+      ? minutes!==editing.minutes || intensity!==editing.intensity ||
+        JSON.stringify([selectedModes,selectedTags,lifts])!==JSON.stringify([editing.modes,editing.tags,editing.lifts??[]])
+      : lifts.length>0;
+    if(changed)askDiscard(true);
+    else closeDrawer();
+  };
   const closeDrawer = () => {
+    askDiscard(false);
     if (beforeEdit) applyFields(beforeEdit);
     setBeforeEdit(undefined);
     setEditing(null);
@@ -424,18 +435,7 @@ export function WorkoutCard({ date, plan, trainingOptions, sore, poorSleep, reco
       </section>
 
       {drawerOpen && (
-        <div
-          className="animate-fade-in fixed inset-0 z-50 flex items-end justify-center bg-black/30 backdrop-blur-[3px]"
-          onClick={closeDrawer}
-        >
-          <div
-            className="animate-sheet-up pb-safe flex max-h-[86vh] w-full max-w-[430px] flex-col rounded-t-[28px] border-t border-black/[0.06] bg-white shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="pt-2.5 pb-1">
-              <div className="mx-auto h-1 w-10 rounded-full bg-black/10" />
-            </div>
-
+        <BottomSheet label={editing?'编辑训练':'训练方案与强度'} onClose={requestClose}>
             <div className="flex items-center justify-between px-4 pb-3 pt-1">
               <div>
                 <h3 className="text-base font-semibold text-[#111318]">{editing ? '编辑训练' : '训练方案与强度'}</h3>
@@ -445,14 +445,14 @@ export function WorkoutCard({ date, plan, trainingOptions, sore, poorSleep, reco
               </div>
               <button
                 type="button"
-                onClick={closeDrawer} aria-label="关闭训练"
-                className="hw-btn flex h-8 w-8 items-center justify-center rounded-full text-[#6B7280]"
+                onClick={requestClose} aria-label="关闭训练"
+                className="hw-btn flex size-10 items-center justify-center rounded-full text-[#6B7280]"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="no-scrollbar flex-1 space-y-4 overflow-y-auto px-4 pb-4">
+            <div className="no-scrollbar flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 pb-4">
               <details className="rounded-2xl bg-[#F5F6F9] px-3 text-xs" open={!!editing?.lifts?.length || undefined}>
                 <summary className="py-3 font-semibold">力量记录 · {lifts.length ? lifts.length + ' 个动作' : '选填'}</summary>
                 <div className="space-y-2 pb-3">
@@ -644,12 +644,18 @@ export function WorkoutCard({ date, plan, trainingOptions, sore, poorSleep, reco
               </div>
 
             </div>
-            <div className="mx-4 mb-1 flex shrink-0 items-center justify-between rounded-2xl bg-[#F5F6F9] px-4 py-3">
+            {confirmDiscard ? (
+              <div className="fit-arrive mx-4 flex shrink-0 items-center gap-2 rounded-2xl bg-amber-50 p-2 text-xs">
+                <span role="alert" className="mr-auto pl-1 text-amber-900">{editing?'修改未保存':'力量动作未记录'}</span>
+                <button type="button" onClick={closeDrawer} className="shrink-0 rounded-full px-2 text-red-700">放弃</button>
+                <button type="button" autoFocus onClick={()=>askDiscard(false)} className="apple-btn-tinted shrink-0 rounded-full px-3 font-semibold">继续填写</button>
+              </div>
+            ) : <div className="mx-4 mb-1 flex shrink-0 items-center justify-between rounded-2xl bg-[#F5F6F9] px-4 py-3">
                 <div>
                   <div className="mono text-[11px] text-[#6B7280]">
                     估算 {effectiveMet} MET · {minutes}m
                   </div>
-                  <div className="mono text-lg font-bold text-[#059669]">-{estKcal} kcal</div>
+                  <div key={estKcal} className="fit-value mono text-lg font-bold text-[#047857]">-{estKcal} kcal</div>
                 </div>
                 <button
                   type="button"
@@ -665,9 +671,8 @@ export function WorkoutCard({ date, plan, trainingOptions, sore, poorSleep, reco
                   <Check className="h-4 w-4" />
                   <span>{editing ? '保存训练' : '记录训练'}</span>
                 </button>
-            </div>
-          </div>
-        </div>
+            </div>}
+        </BottomSheet>
       )}
     </>
   );

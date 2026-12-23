@@ -35,13 +35,22 @@ export function HoldActionButton({
     if (!doneRef.current) setProgress(0);
   }, []);
 
+  useEffect(()=>{
+    window.addEventListener('blur',stop);
+    document.addEventListener('visibilitychange',stop);
+    return ()=>{
+      window.removeEventListener('blur',stop);
+      document.removeEventListener('visibilitychange',stop);
+    };
+  },[stop]);
+
   const start = useCallback(() => {
     if (disabled || startRef.current !== null || resetRef.current !== null) return;
     doneRef.current = false;
     startRef.current = performance.now();
 
     const tick = (now: number) => {
-      if (!startRef.current) return;
+      if (startRef.current===null) return;
       const pct = Math.min(1, (now - startRef.current) / durationMs);
       setProgress(pct);
       if (pct >= 1) {
@@ -73,6 +82,13 @@ export function HoldActionButton({
       type="button"
       disabled={disabled}
       onPointerDown={e => { if (e.isPrimary && e.button === 0) start(); }}
+      onPointerMove={e=>{
+        if(!e.isPrimary || startRef.current===null)return;
+        // Phones implicitly capture a touch even after the finger slides outside.
+        const box=e.currentTarget.getBoundingClientRect();
+        if(e.clientX<box.left || e.clientX>box.right || e.clientY<box.top || e.clientY>box.bottom)stop();
+      }}
+      onLostPointerCapture={stop}
       onKeyDown={e => {
         if (e.key === ' ' || e.key === 'Enter') {
           e.preventDefault();
@@ -85,8 +101,8 @@ export function HoldActionButton({
       onPointerLeave={stop}
       onPointerCancel={stop}
       onContextMenu={(e) => e.preventDefault()}
-      className={`relative overflow-hidden select-none touch-none transition-transform duration-200 ${
-        progress > 0 ? 'scale-[0.96]' : ''
+      className={`relative overflow-hidden select-none touch-pan-y transition-transform duration-200 ${
+        progress > 0 ? 'motion-safe:scale-[0.96]' : ''
       } ${popped ? 'animate-pop' : ''} ${className}`}
     >
       <span

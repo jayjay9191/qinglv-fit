@@ -1,3 +1,4 @@
+import { BottomSheet } from './BottomSheet';
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Coffee, Droplets, Leaf, RotateCcw, X } from 'lucide-react';
 import { DRINK_META } from '../data/presets';
@@ -41,11 +42,13 @@ export function WaterWaveCard({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const targetRatioRef = useRef(0);
   const splashRef = useRef<(normX: number, strength: number, spawnBubbles: number) => void>(() => {});
-  const [floatPop, setFloatPop] = useState<{ id: number; text: string } | null>(null);
+  const [floatPop, setFloatPop] = useState<{ id: number; text: string; total:number } | null>(null);
   const badgeTimerRef = useRef<number | null>(null);
   const [drinkSheet, setDrinkSheet] = useState<'tea' | 'coffee' | null>(null);
   const [drinkMl, setDrinkMl] = useState(500);
 
+  // Logs are newest first. Keep the suggestion local to this diary day.
+  const previousCup=(type:'tea'|'coffee')=>logs.find(log=>log.drinkType===type && log.ml>=50 && log.ml<=1000)?.ml;
   const pct = Math.min(100, Math.floor((waterMl / Math.max(1, targetMl)) * 100));
   useEffect(() => {
     targetRatioRef.current = waterMl <= 0 ? 0 : Math.min(0.82, Math.max(0.14, (waterMl / Math.max(1, targetMl)) * 0.76));
@@ -289,7 +292,7 @@ export function WaterWaveCard({
 
     if (badgeTimerRef.current) window.clearTimeout(badgeTimerRef.current);
     setFloatPop({
-      id: Date.now(),
+      id: Date.now(), total:nextMl,
       text: `+${effective}ml`,
     });
     badgeTimerRef.current = window.setTimeout(() => {
@@ -350,7 +353,7 @@ export function WaterWaveCard({
                     : 'bg-[#F0F9FF] text-[#0369A1]'
                 }`}
               >
-                {floatPop && <span key={floatPop.id} aria-hidden
+                {floatPop && floatPop.total===waterMl && <span key={floatPop.id} aria-hidden
                   className="water-pop absolute inset-y-0 left-1/2 flex -translate-x-1/2 items-center whitespace-nowrap rounded-full bg-sky-700 px-2 text-white">
                   {floatPop.text}
                 </span>}
@@ -415,7 +418,7 @@ export function WaterWaveCard({
               type="button"
               onClick={() => {
                 playTick(soundEnabled);
-                setDrinkMl(500);
+                setDrinkMl(previousCup('tea')??500);
                 setDrinkSheet('tea');
               }}
               className="hw-btn flex h-11 flex-col items-center justify-center water-glass rounded-2xl text-xs font-semibold text-[#059669] backdrop-blur-sm"
@@ -430,7 +433,7 @@ export function WaterWaveCard({
               type="button"
               onClick={() => {
                 playTick(soundEnabled);
-                setDrinkMl(350);
+                setDrinkMl(previousCup('coffee')??350);
                 setDrinkSheet('coffee');
               }}
               className="hw-btn flex h-11 flex-col items-center justify-center water-glass rounded-2xl text-xs font-semibold text-[#92400E] backdrop-blur-sm"
@@ -446,28 +449,21 @@ export function WaterWaveCard({
       </section>
 
       {drinkSheet && (
-        <div
-          className="animate-fade-in fixed inset-0 z-50 flex items-end justify-center bg-black/30 backdrop-blur-[3px]"
-          onClick={() => setDrinkSheet(null)}
-        >
-          <div
-            className="animate-sheet-up pb-safe w-full max-w-[430px] rounded-t-[28px] border-t border-black/[0.06] bg-white p-5 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-black/10" />
+        <BottomSheet label={drinkSheet==='tea'?'无糖茶饮':'冰美式 / 黑咖啡'} onClose={()=>setDrinkSheet(null)}>
+          <div className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-2">
             <div className="mb-3 flex items-center justify-between">
               <div>
                 <h3 className="text-base font-semibold text-[#111318]">
                   {drinkSheet === 'tea' ? '无糖茶饮' : '冰美式 / 黑咖啡'}
                 </h3>
                 <div className="mono text-[11px] text-[#6B7280]">
-                  按实际饮用量记录
+                  {previousCup(drinkSheet)===drinkMl?'上次喝了 '+drinkMl+' ml · 可调整':'按实际饮用量记录'}
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setDrinkSheet(null)}
-                className="hw-btn flex h-8 w-8 items-center justify-center rounded-full text-[#6B7280]"
+                aria-label="关闭饮品" onClick={() => setDrinkSheet(null)}
+                className="hw-btn flex size-10 items-center justify-center rounded-full text-[#6B7280]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -491,7 +487,7 @@ export function WaterWaveCard({
                 const active = drinkMl === opt.ml;
                 return (
                   <button
-                    key={opt.ml}
+                    key={opt.ml} aria-pressed={drinkMl===opt.ml}
                     type="button"
                     onClick={() => {
                       playTick(soundEnabled);
@@ -526,7 +522,7 @@ export function WaterWaveCard({
                 <div className="mono text-[11px] text-[#6B7280]">
                   {drinkMl} ml × {Math.round(DRINK_META[drinkSheet].factor * 100)}%
                 </div>
-                <div className="mono text-lg font-bold text-[#0284C7]">
+                <div key={drinkMl} className="fit-value mono text-lg font-bold text-[#0369A1]">
                   +{Math.round(drinkMl * DRINK_META[drinkSheet].factor)} ml
                 </div>
               </div>
@@ -545,7 +541,7 @@ export function WaterWaveCard({
               </button>
             </div>
           </div>
-        </div>
+        </BottomSheet>
       )}
     </>
   );

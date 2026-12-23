@@ -60,7 +60,9 @@ export function MealSheet({date,isToday,brief,saveBrief,needProtein,
   const [query, setQuery] = useState('');
   const [pickedFood, setPickedFood] = useState<CompactFood | null>(null);
   const [pickedPreset, setPickedPreset] = useState<QuickMealPreset | null>(null);
-  const [grams, setGrams] = useState(150);
+  const presetPortion=useState(150);
+  const searchPortion=useState(100);
+  const [grams,setGrams]=tab==='search'?searchPortion:presetPortion;
 
   const [time,setTime] = useState(()=>getTimeStr());
   const [showCustom, setShowCustom] = useState(false);
@@ -185,8 +187,6 @@ export function MealSheet({date,isToday,brief,saveBrief,needProtein,
                   playTick(soundEnabled);
                   if (k===tab) return;
                   setTab(k);
-                  setPickedFood(null);
-                  setPickedPreset(null);
                 }}
                 aria-pressed={tab===k}
                 className="relative flex h-9 items-center justify-center gap-1 text-xs font-semibold text-slate-500 aria-pressed:text-emerald-800"
@@ -223,7 +223,7 @@ export function MealSheet({date,isToday,brief,saveBrief,needProtein,
               onConfirmMeal={(m) => quickLog(m.name, m.kcal, m.protein, m.carb, m.fat, m.parts, m.demo)}
             />
         </div>
-        <div hidden={tab==='photo'} key={tab} className="fit-content no-scrollbar flex-1 overflow-y-auto overscroll-contain px-4 pb-4">
+        <div hidden={tab==='photo'} key={tab+(tab==='search'&&pickedFood || tab==='quick'&&pickedPreset?'-portion':'')} className="fit-content no-scrollbar flex-1 overflow-y-auto overscroll-contain px-4 pb-4">
           {tab === 'quick' && (
             <div>
               {pickedPreset ? (
@@ -307,7 +307,7 @@ export function MealSheet({date,isToday,brief,saveBrief,needProtein,
                     <button
                       type="button"
                       onClick={confirmPresetLog}
-                      className="tactile flex items-center gap-1 rounded-full bg-[#10B981] px-5 py-2.5 text-sm font-semibold text-white shadow-sm"
+                      className="tactile flex items-center gap-1 rounded-full apple-btn-primary px-5 py-2.5 text-sm font-semibold"
                     >
                       <Check className="h-4 w-4" />
                       <span>记入</span>
@@ -490,7 +490,7 @@ export function MealSheet({date,isToday,brief,saveBrief,needProtein,
                   <div className="grid grid-cols-4 gap-2">
                     {[50, 100, 150, 250].map((g) => (
                       <button
-                        key={g}
+                        key={g} aria-pressed={grams===g}
                         type="button"
                         onClick={() => {
                           playTick(soundEnabled);
@@ -530,7 +530,7 @@ export function MealSheet({date,isToday,brief,saveBrief,needProtein,
                     <button
                       type="button"
                       onClick={confirmFoodLog}
-                      className="tactile flex items-center gap-1 rounded-full bg-[#10B981] px-5 py-2.5 text-sm font-semibold text-white shadow-sm"
+                      className="tactile flex items-center gap-1 rounded-full apple-btn-primary px-5 py-2.5 text-sm font-semibold"
                     >
                       <Check className="h-4 w-4" />
                       <span>记入</span>

@@ -1,3 +1,4 @@
+import { Minus, Plus } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { playTick, triggerHaptic } from '../utils/sound';
 
@@ -30,24 +31,24 @@ export function TactileRuler({
   const displayDecimals = unit==='kg' ? 2 : decimals;
   const pxPerStep = 14;
 
-  const clampSnap = (v: number) => {
-    const snapped = Math.round(v / step) * step;
-    const clamped = Math.min(max, Math.max(min, snapped));
-    return Number(clamped.toFixed(decimals));
+  const clamp=(n:number)=>Number(Math.min(max,Math.max(min,n)).toFixed(displayDecimals));
+  const adjust=(direction:number)=>{
+    playTick(soundEnabled);
+    triggerHaptic(5);
+    onChange(clamp(value+direction*step));
   };
-
+  const control='flex size-10 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600 disabled:opacity-40';
   const handlePointerDown = (e: React.PointerEvent) => {
+    if(!e.isPrimary || e.button!==0)return;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     dragRef.current = { startX: e.clientX, startVal: value, lastTickVal: value };
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
-    if (!dragRef.current) return;
+    if (!e.isPrimary || !dragRef.current) return;
     const dx = dragRef.current.startX - e.clientX;
     const deltaSteps = dx / pxPerStep;
-    const next = unit === 'g'
-      ? Math.min(max, Math.max(min, dragRef.current.startVal + Math.round(deltaSteps) * step))
-      : clampSnap(dragRef.current.startVal + deltaSteps * step);
+    const next=clamp(dragRef.current.startVal+Math.round(deltaSteps)*step);
     if (next !== dragRef.current.lastTickVal) {
       dragRef.current.lastTickVal = next;
       playTick(soundEnabled);
@@ -56,8 +57,8 @@ export function TactileRuler({
     }
   };
 
-  const handlePointerUp = () => {
-    dragRef.current = null;
+  const handlePointerUp = (e:React.PointerEvent) => {
+    if(e.isPrimary)dragRef.current = null;
   };
 
   const origin = unit === 'g' ? 0 : min;
@@ -70,31 +71,31 @@ export function TactileRuler({
 
   return (
     <div className="w-full select-none">
-      <div className="mb-2.5 flex items-baseline justify-center gap-1.5">
+      <div className="mb-2.5 flex items-center justify-center gap-3">
+        <button type="button" className={control} aria-label={`减少 ${step} ${unit}`}
+          disabled={value<=min} onClick={()=>adjust(-1)}><Minus size={16}/></button>
+        <div className="flex h-11 min-w-0 w-36 items-center justify-center gap-1.5">
         {editing ? (
           <input
             type="number"
             inputMode="decimal"
-            step={unit==='kg'?0.01:step}
+            step={unit==='kg'?0.01:1} min={min} max={max} enterKeyHint="done"
             autoFocus
             aria-label={"直接输入数值，单位"+unit}
             onFocus={e=>e.currentTarget.select()}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onBlur={() => {
-              const num = parseFloat(draft);
-              if (Number.isFinite(num)) {
-                // Drag in increments, but respect an exact typed weight.
-                const typed = Number(num.toFixed(displayDecimals));
-                onChange(unit === 'g' || unit === 'kg' ? Math.max(min, Math.min(max, typed)) : clampSnap(num));
-              }
+              // Step size controls gestures, not an exact amount typed on the keypad.
+              const num=parseFloat(draft);
+              if(Number.isFinite(num))onChange(clamp(num));
               setEditing(false);
             }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') e.currentTarget.blur();
               if (e.key === 'Escape') { e.preventDefault(); setEditing(false); }
             }}
-            className="mono w-28 rounded-xl bg-[#F3F4F7] px-2 py-0.5 text-center text-3xl font-semibold text-[#111318] outline-none ring-2 ring-[#10B981]/50"
+            className="mono h-11 w-24 rounded-xl bg-[#F3F4F7] px-2 py-0.5 text-center text-3xl font-semibold text-[#111318] outline-none ring-2 ring-[#10B981]/50"
           />
         ) : (
           <button
@@ -106,10 +107,13 @@ export function TactileRuler({
             className="mono text-3xl font-semibold tracking-tight text-[#111318] hover:text-[#10B981]"
             title="点击直接输入"
           >
-            {decimals > 0 ? value.toFixed(displayDecimals) : value}
+            <span className="fit-value" key={value}>{decimals > 0 ? value.toFixed(displayDecimals) : value}</span>
           </button>
         )}
         <span className="mono text-xs font-medium text-[#6B7280]">{unit}</span>
+        </div>
+        <button type="button" className={control} aria-label={`增加 ${step} ${unit}`}
+          disabled={value>=max} onClick={()=>adjust(1)}><Plus size={16}/></button>
       </div>
 
       <div
@@ -117,7 +121,7 @@ export function TactileRuler({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        className="relative h-14 w-full cursor-ew-resize overflow-hidden rounded-2xl border border-black/[0.06] bg-[#F3F4F7] touch-none"
+        className="relative h-14 w-full cursor-ew-resize overflow-hidden rounded-2xl border border-black/[0.06] bg-[#F3F4F7] touch-pan-y"
       >
         <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-10 bg-gradient-to-r from-[#F3F4F7] to-transparent" />
         <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-10 bg-gradient-to-l from-[#F3F4F7] to-transparent" />
@@ -153,7 +157,7 @@ export function TactileRuler({
           })}
         </div>
       </div>
-      <div className="mt-1.5 text-center text-[11px] text-[#9CA3AF]">左右滑动刻度 · 点数字可手输</div>
+      <div className="mt-1.5 text-center text-[11px] text-[#9CA3AF]">左右滑动 · 点数字直接输入</div>
     </div>
   );
 }

@@ -118,6 +118,7 @@ export function CoachSheet({
     },
   ]);
   const { review } = coachInput;
+  const serial=useRef(0);
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
@@ -186,7 +187,7 @@ export function CoachSheet({
     const clean = q.trim();
     if (!clean || loading) return;
     playTick(settings.soundEnabled);
-    const userMsg: ChatMsg = { id: `u-${Date.now()}`, role: 'user', content: clean };
+    const userMsg: ChatMsg = { id: `u-${++serial.current}`, role: 'user', content: clean };
     const nextHistory = [...messages, userMsg];
     setMessages(nextHistory);
     if(q===draft)setDraft('');
@@ -200,7 +201,7 @@ export function CoachSheet({
       setMessages((prev) => [
         ...prev,
         {
-          id: `a-${Date.now()}`,
+          id: `a-${userMsg.id}`,
           role: 'assistant',
           content: result.text,
           patch: result.patch,
@@ -211,7 +212,7 @@ export function CoachSheet({
       setMessages((prev) => [
         ...prev,
         {
-          id: `e-${Date.now()}`,
+          id: `e-${userMsg.id}`,
           role: 'assistant',
           content: `云端接口异常（${msg}），请检查 API Key/Base URL 或直接用本地指令改计划。`,
         },
@@ -557,7 +558,7 @@ export function CoachSheet({
                     key={q}
                     type="button"
                     disabled={loading} onClick={() => sendQuestion(q)}
-                    className="hw-btn rounded-full px-3 py-1.5 text-[11px] font-medium text-[#374151]"
+                    className="hw-btn rounded-full px-3 py-1.5 text-[11px] font-medium text-[#374151] disabled:opacity-50"
                   >
                     {q}
                   </button>
@@ -568,7 +569,7 @@ export function CoachSheet({
                 {messages.map((m) => (
                   <div
                     key={m.id} data-chat=""
-                    className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
+                    className={`chat-line flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
                   >
                     <div
                       className={`max-w-[90%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed ${
@@ -583,7 +584,7 @@ export function CoachSheet({
                           <span>{hasApiKey ? 'AI 轻律私教' : '本地科学引擎'}</span>
                         </div>
                       )}
-                      <div>{m.content}</div>
+                      <div className="whitespace-pre-wrap [overflow-wrap:anywhere]">{m.content}</div>
 
                       {m.patch && (
                         <div className="mt-2.5 rounded-xl border border-[#10B981]/30 bg-[#ECFDF5] p-2.5">
@@ -618,7 +619,7 @@ export function CoachSheet({
                   </div>
                 ))}
                 {loading && (
-                  <div data-chat="" role="status" className="text-[11px] text-[#6B7280]">私教正在核对你的数据…</div>
+                  <div data-chat="" role="status" className="text-[11px] text-[#6B7280]">私教正在核对你的数据<span className="chat-wait" aria-hidden><i/><i/><i/></span></div>
                 )}
               </div>
 
@@ -640,7 +641,7 @@ export function CoachSheet({
             <button type="button" aria-label="发送" disabled={loading || !draft.trim()}
               onClick={()=>sendQuestion(draft)}
               className="apple-btn-primary flex size-11 shrink-0 items-center justify-center rounded-full">
-              <Send size={17}/>
+              <Send size={17} className={draft.trim()&&!loading?'fit-value':undefined}/>
             </button>
           </div>
         )}

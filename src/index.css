@@ -430,3 +430,15 @@ button.rounded-full, button.h-10, header button, .fit-choice { min-height:40px; 
   .fit-header .fit-arrive { padding-inline:2px; }
 }
 .fit-sheet input:focus-visible { outline:2px solid #059669; outline-offset:1px; }
+
+.chat-wait { display:inline-flex; gap:3px; margin-left:5px; vertical-align:middle; }
+.chat-wait i { width:4px; height:4px; border-radius:50%; background:#059669; }
+@media (prefers-reduced-motion:no-preference) {
+  .fit-value { display:inline-block; animation:fit-value-in 180ms ease-out; }
+  .chat-line:last-child { animation:fit-arrive 200ms ease-out; }
+  .chat-wait i { animation:chat-tick 960ms ease-in-out infinite; }
+  .chat-wait i:nth-child(2) { animation-delay:120ms; }
+  .chat-wait i:nth-child(3) { animation-delay:240ms; }
+}
+@keyframes fit-value-in { from { transform:translateY(2px) scale(.97); } }
+@keyframes chat-tick { 0%,60%,100% {opacity:.35} 30% {opacity:1;transform:translateY(-2px)} }
