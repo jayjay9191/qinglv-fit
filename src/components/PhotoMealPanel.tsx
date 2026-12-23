@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from 'react';
+import { TrialMode } from '../trialMode';
+import { useContext, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   Check,
@@ -41,6 +42,7 @@ export function PhotoMealPanel({
   onUpdateSettings,
   onConfirmMeal,
 }: PhotoMealPanelProps) {
+  const trial=useContext(TrialMode);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const albumInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -202,7 +204,7 @@ export function PhotoMealPanel({
       protein: totals.protein,
       carb: totals.carb,
       fat: totals.fat,
-      demo: editing?.demo || result?.source === 'demo',
+      demo: editing?.demo || (!trial && result?.source === 'demo'),
       parts: result?.source === 'demo' ? undefined : active.map(it => ({
         name: it.name, grams: it.grams, kcalPer100g: it.kcalPer100g,
         proteinPer100g: it.proteinPer100g, carbPer100g: it.carbPer100g, fatPer100g: it.fatPer100g,
@@ -236,13 +238,18 @@ export function PhotoMealPanel({
         }}
       />
 
-      {!editing && <AiKeyBar
+      {!trial && !editing && <AiKeyBar
         settings={settings}
         soundEnabled={soundEnabled}
         onUpdateSettings={onUpdateSettings}
       />}
 
-      {!result && !analyzing && (
+      {trial && !result && <button type="button" onClick={runDemo}
+        className="meal-camera tactile relative flex min-h-24 w-full flex-col items-center justify-center gap-1.5 overflow-hidden rounded-2xl text-white">
+        <span className="flex items-center gap-2 text-sm font-bold"><Camera size={18}/>试试识餐 · 食堂三格盘</span>
+        <span className="text-xs">使用示例餐，可调整份量 · 不上传照片</span>
+      </button>}
+      {!trial && !result && !analyzing && (
         <div className="space-y-2.5">
           <div className="grid grid-cols-2 gap-2.5">
             <button
@@ -526,7 +533,7 @@ export function PhotoMealPanel({
               className="tactile flex items-center gap-1 rounded-full shrink-0 apple-btn-primary px-3 py-3 text-xs font-semibold"
             >
               <Check className="h-4 w-4" />
-              <span>{editing ? '保存修改' : '记入今日'}</span>
+              <span>{editing ? '保存修改' : trial?'记入体验':'记入今日'}</span>
             </button>
           </div>
         </div>

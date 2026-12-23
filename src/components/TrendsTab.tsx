@@ -1,10 +1,11 @@
+import { TrialMode } from '../trialMode';
 import { createInitialState } from '../store/useFitStore';
 import { backupPreview } from '../utils/backup';
 import { BottomSheet } from './BottomSheet';
 import { monthChart } from '../utils/monthChart';
 import { FastingPill } from './FastingPill';
 import { goalBounds } from '../utils/science';
-import { useMemo, useRef, useState } from 'react';
+import { useContext, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -64,6 +65,7 @@ export function TrendsTab({ liveDate, selectedDate, onDay, onProfile,
 }: TrendsTabProps) {
 
   const latestWeight = weights.length > 0 ? weights[weights.length - 1].kg : settings.startWeight;
+  const trial=useContext(TrialMode);
   const [weightDate, setWeightDate] = useState<string | null>(null);
   const targetDate = weightDate ?? selectedDate;
   const savedWeight = weights.find(w=>w.date===targetDate);
@@ -324,7 +326,7 @@ export function TrendsTab({ liveDate, selectedDate, onDay, onProfile,
 
         <button onClick={onProfile} className="tactile mt-3 flex w-full justify-between rounded-xl bg-gray-50 p-3 text-xs">
           <span>{settings.heightCm} cm · {settings.age} 岁 · 目标 {settings.targetWeight} kg</span>
-          <b className="text-emerald-700">编辑档案 ›</b>
+          <b className="text-emerald-700">{trial?'填写我的资料':'编辑档案'} ›</b>
         </button>
         <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-[#10B981]/20 bg-[#ECFDF5] px-3 py-2.5">
           <div className="mono text-[11px] font-medium text-[#065F46]">
@@ -406,7 +408,7 @@ export function TrendsTab({ liveDate, selectedDate, onDay, onProfile,
       </section>
 
       {/* Backup */}
-      <section className="lux-card rounded-[24px] p-4">
+      {!trial && <section className="lux-card rounded-[24px] p-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5">
             <span className="text-sm font-bold text-[#111318]">数据备份</span>
@@ -498,7 +500,7 @@ export function TrendsTab({ liveDate, selectedDate, onDay, onProfile,
             </div>
           )}
         </div>
-      </section>
+      </section>}
 
       {weightDate && (
         <div

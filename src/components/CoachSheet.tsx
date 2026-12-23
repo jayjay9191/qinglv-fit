@@ -1,10 +1,11 @@
+import { TrialMode } from '../trialMode';
 import { CoachCheck } from './CoachCheck';
 import { sampleLabel } from '../utils/progression.ts';
 import { Journey, MealChoice, WorkoutChoice, PlanReceipt } from './CoachJourney';
 import { BottomSheet } from './BottomSheet';
 import { goalBounds } from '../utils/science';
 import { scenes, totals } from '../utils/plans';
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   Bot,
@@ -107,6 +108,7 @@ export function CoachSheet({
   onOpenMeal,
   onUndoReview, onCheck, onFeeling,
 }: CoachSheetProps) {
+  const trial=useContext(TrialMode);
   const [tab, setTab] = useState<CoachTab>(initialTab);
   const [wasOpen, setWasOpen] = useState(open);
   const [messages, setMessages] = useState<ChatMsg[]>([
@@ -238,7 +240,7 @@ export function CoachSheet({
                 </span>
               </div>
               <div className="text-[11px] text-[#6B7280]">
-                {hasApiKey ? '已配置 AI · 提问时发送身体数据和记录摘要' : '本机分析 · 无需密钥'}
+                {trial?'体验模式 · 仅根据示例数据在本机回答':hasApiKey ? '已配置 AI · 提问时发送身体数据和记录摘要' : '本机分析 · 无需密钥'}
               </div>
             </div>
           </div>
@@ -546,11 +548,11 @@ export function CoachSheet({
 
           {tab === 'ask' && (
             <div className="flex flex-col gap-3">
-              <AiKeyBar
+              {!trial && <AiKeyBar
                 settings={settings}
                 soundEnabled={settings.soundEnabled}
                 onUpdateSettings={onUpdateSettings}
-              />
+              />}
 
               <div className="flex flex-wrap gap-1.5">
                 {QUICK_QUESTIONS.map((q) => (

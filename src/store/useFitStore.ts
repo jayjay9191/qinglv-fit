@@ -1,3 +1,4 @@
+import { createTrial } from '../utils/trial';
 import { undoWorkoutSave } from '../utils/strength';
 import { mealSnapshot, undoMeal } from '../utils/diary';
 import {flexStatus} from '../utils/flexMeal';
@@ -36,8 +37,8 @@ function readRecovery() {
 }
 
 // Publish persistence results only when a recovery point or save status changes.
-function createSaveStatus() {
-  let status = { recovery: readRecovery(), saveError: false };
+function createSaveStatus(trial:boolean) {
+  let status = { recovery: trial ? null : readRecovery(), saveError: false };
   const listeners = new Set<() => void>();
   return {
     subscribe(fn: () => void) {
@@ -146,12 +147,12 @@ export function emptyDay(date: string): DayRecord {
   return { date, meals: [], waterLogs: [], steps: 0, workouts: [], cheatUsed: false };
 }
 
-export function useFitStore() {
+export function useFitStore(trial=false) {
   // Pair the one visible toast with its inverse in the same React update.
   // Only state is persisted. A second edit snapshots the result of the first.
   type Change = {kind:'meal'|'workout'; id:string};
   type Undo = Change & {date:string; restore:(day:DayRecord)=>DayRecord};
-  const [{state},commit]=useState<{state:FitState;undo?:Undo}>(()=>({state:loadState()}));
+  const [{state},commit]=useState<{state:FitState;undo?:Undo}>(()=>({state:trial?createTrial(createInitialState(),getLocalDateStr()):loadState()}));
   const setState=useCallback((action:FitState|((prev:FitState)=>FitState))=>{
     commit(prev=>typeof action==='function' ? {...prev,state:action(prev.state)} : {state:action});
   },[]);
@@ -185,16 +186,17 @@ export function useFitStore() {
     return ()=>{window.clearTimeout(timer);document.removeEventListener('visibilitychange',sync)};
   },[]);
 
-  const [status] = useState(createSaveStatus);
+  const [status] = useState(()=>createSaveStatus(trial));
   const { recovery, saveError } = useSyncExternalStore(status.subscribe,status.read);
   const snapshot = useCallback((previous: FitState) => {
+    if(trial)return;
     const point = { date: getLocalDateStr(), json: backupJson(previous) };
     localStorage.setItem(RECOVERY, JSON.stringify(point));
     status.publish(status.read().saveError,point);
-  }, [status]);
+  }, [status,trial]);
 
   useEffect(() => {
-    if (!state.settings.profileMode && !state.settings.lastBackupAt) return;
+    if (trial || (!state.settings.profileMode && !state.settings.lastBackupAt)) return;
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       const json = JSON.stringify(state);
@@ -207,7 +209,7 @@ export function useFitStore() {
       localStorage.setItem(STORAGE_KEY, json);
       status.publish(false);
     } catch { status.publish(true); }
-  }, [state, status, snapshot]);
+  }, [state, status, snapshot, trial]);
 
   const selectedDay=state.days[selectedDate]??emptyDay(selectedDate);
   const today=useMemo(()=>selectedDay.brief?{...selectedDay,dietLog:'漏记' as const}:selectedDay,[selectedDay]);
@@ -571,6 +573,7 @@ export function useFitStore() {
 
   const exportJson = () => backupJson(state);
   const importJson = (raw: string) => {
+    if(trial)return false;
     try {
       const restored = prepareRestore(raw, state.settings, createInitialState(), getLocalDateStr());
       const s = restored.settings;
@@ -663,6 +666,7 @@ export function useFitStore() {
   }, [selectedDate, state.days, state.settings.proteinTarget, state.settings.waterTarget]);
 
   const needsBackup = useMemo(() => {
+    if(trial)return false;
     const hasData = Object.keys(state.days).length > 0;
     if (!hasData && !state.weights.length) return false;
     if (!state.settings.lastBackupAt) return new Set([
@@ -670,7 +674,7 @@ export function useFitStore() {
     ]).size >= 3;
     const days = (clock.getTime() - new Date(state.settings.lastBackupAt).getTime()) / 86400000;
     return days >= 7;
-  }, [clock, state.days, state.weights, state.settings.lastBackupAt]);
+  }, [clock, state.days, state.weights, state.settings.lastBackupAt,trial]);
 
   const getTodayMarkdownRow = useCallback(() => {
     const mmdd = selectedDate.slice(5);

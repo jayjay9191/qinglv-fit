@@ -1,3 +1,4 @@
+import { TrialMode } from './trialMode';
 import { BottomSheet } from './components/BottomSheet';
 import { MealEditForm } from './components/MealEditForm';
 import { newestMeals } from './utils/diary';
@@ -56,8 +57,26 @@ function formatDateLabel(dateStr: string): string {
 
 const BEZEL_TICKS = Array.from({ length: 24 }, (_, i) => i * 15);
 
+type Entry='normal'|'trial'|'setup';
+
 export default function App() {
-  const store = useFitStore();
+  const [entry,setEntry]=useState<Entry>(()=>new URLSearchParams(location.search).get('demo')==='1'?'trial':'normal');
+  function enter(next:Entry){
+    const url=new URL(location.href);
+    if(next==='trial')url.searchParams.set('demo','1');
+    else url.searchParams.delete('demo');
+    history.replaceState(history.state,'',url);
+    setEntry(next);
+    window.scrollTo(0,0);
+  }
+  const trial=entry==='trial';
+  return <TrialMode.Provider value={trial}>
+    <FitApp key={entry} trial={trial} setup={entry==='setup'} enter={enter}/>
+  </TrialMode.Provider>;
+}
+
+function FitApp({trial,setup,enter}:{trial:boolean;setup:boolean;enter:(mode:Entry)=>void}){
+  const store = useFitStore(trial);
   const [tab, setTab] = useState<MainTab>('today');
   const [energyOpen, setEnergyOpen] = useState(false);
   const [sceneOpen, setSceneOpen] = useState(false);
@@ -68,7 +87,7 @@ export default function App() {
   const [prepared,setPrepared]=useState<{key:string;session:DayScheduleItem}|null>(null);
   const [coachOpen, setCoachOpen] = useState(false);
   const [scienceOpen, setScienceOpen] = useState(false);
-  const [configuring, configure] = useState(false);
+  const [configuring, configure] = useState(setup);
   const [coachInitTab, setCoachInitTab] = useState<CoachTab>('plan');
   const [undoToast, setUndoToast] = useState<{
     serial: number; date:string;
@@ -249,12 +268,26 @@ export default function App() {
     openCoach(action==='review'?'weekly':'plan');
   }
 
-  if (!settings.profileMode || configuring) return <ProfileSetup store={store} close={() => configure(false)}/>;
-  if (settings.profileMode !== 'guided' || latestWeight < 18.5 * (settings.heightCm/100)**2) return <Journal store={store} edit={()=>configure(true)}/>;
+  if(trial && latestWeight < 18.5 * (settings.heightCm/100)**2)
+    return <main className="mx-auto max-w-sm px-5 pt-safe">
+      <p className="my-6">示例体重已超出计划适用范围，体验建议已暂停。</p>
+      <button className="apple-btn-primary w-full rounded-2xl" onClick={()=>location.reload()}>重置体验</button>
+      <button className="mt-3 w-full" onClick={()=>enter('normal')}>退出体验</button>
+    </main>;
+  if (!settings.profileMode || configuring) return <ProfileSetup preview={()=>enter('trial')} store={store} close={() => configure(false)}/>;
+  if (settings.profileMode !== 'guided' || latestWeight < 18.5 * (settings.heightCm/100)**2) return <Journal preview={()=>enter('trial')} store={store} edit={()=>configure(true)}/>;
 
   return (
     <div className="relative z-10 min-h-dvh text-[#111318]" data-light={atmosphere.greeting}>
       <div className="mx-auto min-h-dvh w-full max-w-[430px] px-4 pt-safe pb-nav-safe">
+        {trial && <aside aria-label="体验模式" className="fit-arrive mb-2 flex items-center gap-1 rounded-2xl bg-emerald-50 px-2 text-xs text-emerald-900">
+          <div className="mr-auto py-1.5 pl-1">
+            <strong>体验模式 · 示例数据</strong>
+            <p className="mt-0.5 text-[11px]">刷新或退出即重置</p>
+          </div>
+          <button className="shrink-0 rounded-full px-2" onClick={()=>enter('normal')}>退出</button>
+          <button className="apple-btn-tinted shrink-0 rounded-full px-3 font-semibold" onClick={()=>enter('setup')}>正式使用</button>
+        </aside>}
         {/* Clean Daylight Top Bar */}
         <header className="fit-header mb-3.5 flex items-center justify-between gap-2 pt-1">
           <div className="flex min-w-0 items-center gap-2">
@@ -711,7 +744,7 @@ export default function App() {
               if(log)log.scrollIntoView({block:'center'});
               else window.scrollTo({top:0});
             });
-          }} onProfile={()=>configure(true)}
+          }} onProfile={()=>trial?enter('setup'):configure(true)}
             weights={state.weights}
             review={review}
             onReview={() => openCoach('weekly')}

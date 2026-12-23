@@ -56,9 +56,17 @@ function Backup({store}:{store:Store}) {
     <span role="status">{message}</span>
   </div>;
 }
-export function Journal({store,edit}:{store:Store;edit:()=>void}) {
+function PreviewButton({preview}:{preview:()=>void}){
+  return <button type="button" onClick={preview} className="apple-btn-tinted flex w-full items-center justify-between rounded-2xl px-4 py-3 text-left">
+    <span><b className="text-sm">免填写体验</b><span className="mt-0.5 block text-xs">用示例数据试用，不影响已有记录</span></span>
+    <ChevronRight size={18}/>
+  </button>;
+}
+
+export function Journal({store,edit,preview}:{store:Store;edit:()=>void;preview:()=>void}) {
   return <main className={wrap}>
     <div className="mt-8 flex justify-between"><b>轻律 · 自由记录</b><button onClick={edit}>重新评估 ›</button></div>
+    <div className="mt-3"><PreviewButton preview={preview}/></div>
     {store.state.settings.profileMode==='guided' && <p className="mt-4">当前体重超出估算范围，已暂停建议。请核对档案，必要时咨询医生。</p>}
     <input className={field+' mt-6'} type="date" value={store.selectedDate} onChange={e=>e.target.value && store.setSelectedDate(e.target.value)}/>
     <textarea key={store.selectedDate} className={field+' min-h-64 py-4'} placeholder="随手记下吃了什么、活动和感受…" value={store.today.journal || ''} onChange={e=>store.setJournal(e.target.value)}/>
@@ -66,7 +74,7 @@ export function Journal({store,edit}:{store:Store;edit:()=>void}) {
     <Backup store={store}/>
   </main>;
 }
-export function ProfileSetup({store,close}:{store:Store;close:()=>void}) {
+export function ProfileSetup({store,close,preview}:{store:Store;close:()=>void;preview:()=>void}) {
   const prev=store.state.settings;
   const known=store.state.weights.length>0 || (prev.profileMode==='guided' && prev.startWeight>0);
   const [step,setStep]=useState(0);
@@ -114,7 +122,7 @@ export function ProfileSetup({store,close}:{store:Store;close:()=>void}) {
     <section key={step} className={step?'fit-arrive space-y-3':'fit-arrive space-y-5 pt-4'}>
       <div><h1 className="text-2xl font-bold tracking-tight">{step?'按你的节奏来':'从现在的你开始'}</h1>
         <p className="mt-2 text-[13px] leading-5 text-slate-600">{step?'可随时换场景，已记下的餐食和训练都会保留。':'先估算日常所需。档案保存在本机。'}</p></div>
-      {!step?<><div className="lux-card space-y-4 rounded-3xl p-4">
+      {!step?<><PreviewButton preview={preview}/><div className="lux-card space-y-4 rounded-3xl p-4">
         <div className="grid grid-cols-3 gap-2">{input('年龄 · 岁',a,setA)}{input('身高 · cm',h,setH)}{input('体重 · kg',w,setW)}</div>
         <div className="flex items-center gap-2 text-xs text-gray-600">公式所用性别{['女','男'].map((n,i)=><button key={n} className="tactile h-10 flex-1 rounded-xl bg-gray-100 aria-pressed:bg-emerald-100 aria-pressed:text-emerald-800" aria-pressed={sex===(i?'male':'female')} onClick={()=>setSex(i?'male':'female')}>{n}</button>)}</div>
         {choices('平常活动量 · 含运动','activityFactor',{'1.2':'久坐','1.375':'轻度','1.55':'中等','1.725':'较高'})}
@@ -151,7 +159,7 @@ export function ProfileSetup({store,close}:{store:Store;close:()=>void}) {
           {goalOk && <p>{meals.length?'参考餐单合计 '+sum.kcal+' kcal / '+sum.protein+'g 蛋白':'暂无匹配的全天餐单，可自行记录。'}</p>}
           <p>按食材名称筛选，不能用于过敏原排查。</p>
         </div>
-        <button disabled={!goalOk} className={primary} onClick={()=>{store.setupProfile(settings,+w);close()}}>{known?'重新生成计划，保留记录':'开始我的计划'}</button>
+        <button disabled={!goalOk} className={primary} onClick={()=>{store.setupProfile({...settings,profileMode:'guided'},+w);close()}}>{known?'重新生成计划，保留记录':'开始我的计划'}</button>
       </>}
     </section>
     <ScienceModal open={sources} settings={settings} weightKg={+w} science={science} onClose={()=>setSources(false)}/>
