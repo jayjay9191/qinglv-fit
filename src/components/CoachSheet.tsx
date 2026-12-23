@@ -4,7 +4,7 @@ import { Journey, MealChoice, WorkoutChoice, PlanReceipt } from './CoachJourney'
 import { BottomSheet } from './BottomSheet';
 import { goalBounds } from '../utils/science';
 import { scenes, totals } from '../utils/plans';
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   Bot,
@@ -133,6 +133,14 @@ export function CoachSheet({
     [activePlan.weekSchedule]
   );
 
+  const thread=useRef<HTMLDivElement>(null);
+  useLayoutEffect(()=>{
+    const pane=thread.current;
+    if(!open || tab!=='ask' || !pane || messages.length<2)return;
+    const latest=pane.querySelector<HTMLElement>('[data-chat]:last-child');
+    if(latest) pane.scrollTop+=latest.getBoundingClientRect().top-pane.getBoundingClientRect().top;
+  },[open,tab,messages]);
+
   if (!open) return null;
 
   const hasApiKey = Boolean((settings.aiApiKey || settings.visionApiKey || '').trim());
@@ -181,7 +189,7 @@ export function CoachSheet({
     const userMsg: ChatMsg = { id: `u-${Date.now()}`, role: 'user', content: clean };
     const nextHistory = [...messages, userMsg];
     setMessages(nextHistory);
-    setDraft('');
+    if(q===draft)setDraft('');
     setLoading(true);
     try {
       const result = await askCoachLLM(
@@ -238,7 +246,7 @@ export function CoachSheet({
             type="button"
             onClick={onClose}
             aria-label="关闭私教"
-            className="hw-btn flex h-8 w-8 items-center justify-center rounded-full text-[#6B7280]"
+            className="hw-btn flex size-10 shrink-0 items-center justify-center rounded-full text-[#6B7280]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -271,7 +279,7 @@ export function CoachSheet({
           </div>
         </div>
 
-        <div key={tab} className="fit-content no-scrollbar flex-1 overflow-y-auto overscroll-contain px-4 pb-4">
+        <div ref={thread} key={tab} className="fit-content no-scrollbar flex-1 overflow-y-auto overscroll-contain px-4 pb-4">
           {tab === 'plan' && (
             <div className="space-y-2.5">
               {snapshot.cards.map((card) => {
@@ -548,7 +556,7 @@ export function CoachSheet({
                   <button
                     key={q}
                     type="button"
-                    onClick={() => sendQuestion(q)}
+                    disabled={loading} onClick={() => sendQuestion(q)}
                     className="hw-btn rounded-full px-3 py-1.5 text-[11px] font-medium text-[#374151]"
                   >
                     {q}
@@ -559,7 +567,7 @@ export function CoachSheet({
               <div className="space-y-2.5">
                 {messages.map((m) => (
                   <div
-                    key={m.id}
+                    key={m.id} data-chat=""
                     className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
                   >
                     <div
@@ -610,34 +618,32 @@ export function CoachSheet({
                   </div>
                 ))}
                 {loading && (
-                  <div className="text-[11px] text-[#6B7280]">私教正在核对你的数据…</div>
+                  <div data-chat="" role="status" className="text-[11px] text-[#6B7280]">私教正在核对你的数据…</div>
                 )}
               </div>
 
-              <div className="flex gap-2 pt-1">
-                <input
-                  type="text"
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') sendQuestion(draft);
-                  }}
-                  placeholder="问下顿吃什么，或输入「切换到在校」"
-                  className="flex-1 rounded-xl border border-black/[0.08] bg-[#F5F6F9] px-3 py-2 text-xs text-[#111318] placeholder-[#9CA3AF] outline-none focus:bg-white focus:border-[#10B981]"
-                />
-                <button
-                  type="button"
-                  disabled={loading || !draft.trim()}
-                  onClick={() => sendQuestion(draft)}
-                  aria-label="发送"
-                  className="tactile flex h-9 w-9 shrink-0 items-center justify-center rounded-xl apple-btn-primary text-white disabled:opacity-40"
-                >
-                  <Send className="h-3.5 w-3.5" />
-                </button>
-              </div>
             </div>
           )}
         </div>
+
+        {tab==='ask' && (
+          <div className="flex shrink-0 items-center gap-2 border-t border-slate-100 px-4 pt-3">
+            <input type="text" enterKeyHint="send" aria-label="询问私教"
+              value={draft} onChange={e=>setDraft(e.target.value)}
+              onKeyDown={e=>{
+                if(e.key!=='Enter' || e.nativeEvent.isComposing || e.nativeEvent.keyCode===229 || e.repeat)return;
+                e.preventDefault();
+                sendQuestion(draft);
+              }}
+              placeholder="问私教，例如下顿吃什么"
+              className="h-11 min-w-0 flex-1 rounded-2xl border border-transparent bg-[#F5F6F9] px-3 text-[#111318] placeholder:text-slate-500 focus:border-emerald-500 focus:bg-white"/>
+            <button type="button" aria-label="发送" disabled={loading || !draft.trim()}
+              onClick={()=>sendQuestion(draft)}
+              className="apple-btn-primary flex size-11 shrink-0 items-center justify-center rounded-full">
+              <Send size={17}/>
+            </button>
+          </div>
+        )}
 
         {toast && (
           <div className="animate-pop fixed top-14 left-1/2 z-50 -translate-x-1/2 rounded-full apple-btn-primary px-4 py-2 text-xs font-semibold text-white shadow-xl">

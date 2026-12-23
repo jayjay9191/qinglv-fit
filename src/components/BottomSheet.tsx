@@ -11,7 +11,24 @@ export function BottomSheet({ label, onClose, children }: {
     const overflow = root.style.overflow;
     root.style.overflow = 'hidden';
     el.showModal();
+    // iOS can move the visual viewport without resizing the layout viewport.
+    const viewport=window.visualViewport;
+    const fit=()=>{
+      if(!viewport || viewport.scale!==1){
+        el.style.removeProperty('--keyboard-inset');
+        el.style.removeProperty('--sheet-room');
+        return;
+      }
+      const inset=Math.max(0,window.innerHeight-viewport.offsetTop-viewport.height);
+      el.style.setProperty('--keyboard-inset',inset+'px');
+      el.style.setProperty('--sheet-room',Math.max(0,viewport.height-8)+'px');
+    };
+    fit();
+    viewport?.addEventListener('resize',fit);
+    viewport?.addEventListener('scroll',fit);
     return () => {
+      viewport?.removeEventListener('resize',fit);
+      viewport?.removeEventListener('scroll',fit);
       el.close();
       root.style.overflow = overflow;
     };

@@ -25,7 +25,7 @@ export function TodayCoach({input,snapshot,act,review,feel,check}:Props){
         <div className={'flex items-center gap-1.5 text-[11px] font-semibold '+tint}>
           <span>轻律私教</span><span aria-hidden>·</span><span>{isToday?input.review.journey.phase:'历史记录'}</span>
         </div>
-        <h2 className="mt-0.5 text-[16px] font-bold leading-[1.35] tracking-tight">{f.title}</h2>
+        <h2 className="mt-0.5 text-[16px] font-bold leading-[1.35] tracking-tight">{isToday?f.title:today.date}</h2>
       </div>
       <button className="tactile flex min-h-10 shrink-0 items-center gap-1 rounded-full px-1 text-[11px] font-medium text-slate-600"
         aria-label="反馈与依据" aria-expanded={expanded} onClick={()=>expand(!expanded)}>

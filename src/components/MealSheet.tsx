@@ -201,7 +201,7 @@ export function MealSheet({date,isToday,brief,saveBrief,needProtein,
             type="button"
             onClick={onClose}
             aria-label="关闭"
-            className="hw-btn flex h-8 w-8 items-center justify-center rounded-full text-[#6B7280]"
+            className="hw-btn flex size-10 shrink-0 items-center justify-center rounded-full text-[#6B7280]"
           >
             <X className="h-4 w-4" />
           </button>

@@ -256,7 +256,7 @@ export default function App() {
     <div className="relative z-10 min-h-dvh text-[#111318]" data-light={atmosphere.greeting}>
       <div className="mx-auto min-h-dvh w-full max-w-[430px] px-4 pt-safe pb-nav-safe">
         {/* Clean Daylight Top Bar */}
-        <header className="mb-3.5 flex items-center justify-between gap-2 pt-1">
+        <header className="fit-header mb-3.5 flex items-center justify-between gap-2 pt-1">
           <div className="flex min-w-0 items-center gap-2">
             <div className="apple-glass-pill flex h-10 shrink-0 items-center rounded-full">
               <button
@@ -294,9 +294,9 @@ export default function App() {
 
             {/* 3-Pillar Daily Status Micro-LEDs (控卡 · 蛋白 · 喝水) */}
             <button type="button" onClick={() => setGlance(!glance)} aria-expanded={glance}
-              className="apple-glass-pill flex size-10 items-center justify-center gap-1 rounded-full"
+              className="apple-glass-pill flex shrink-0 size-10 items-center justify-center gap-1 rounded-full"
               title="今日三环：热量控稳 / 蛋白保肌 / 饮水达标"
-              aria-label="今日三环完成度"
+              aria-haspopup="dialog" aria-label={isToday?'今日三环完成度':formatDateLabel(selectedDate)+'三环完成度'}
             >
               <span
                 className="h-1.5 w-1.5 rounded-full transition-colors duration-300"
@@ -321,30 +321,28 @@ export default function App() {
               />
             </button>
             {glance && (
-              <div className="fixed inset-0 z-[60]" onClick={() => setGlance(false)} onKeyDown={e => { if (e.key === 'Escape') setGlance(false); }}>
-                <div className="mx-auto max-w-[430px] px-4 pt-safe">
-                  <div role="status" className="fit-arrive mt-12 rounded-3xl border border-black/5 bg-white p-4 shadow-xl">
-                    <div className="mb-3 flex justify-between text-xs font-semibold">
-                      <span>{formatDateLabel(selectedDate)} · 记录进度</span>
-                      <button type="button" autoFocus className="text-[#047857]">收起</button>
-                    </div>
-                    {([
-                      ['热量', summary.kcalIn, settings.kcalTarget, 'kcal', '#10B981'],
-                      ['蛋白质', summary.protein, settings.proteinTarget, 'g', '#F59E0B'],
-                      ['喝水', summary.waterMl, settings.waterTarget, 'ml', '#0EA5E9'],
-                    ] as const).map(([label,value,goal,unit,color],i) => (
-                      <div key={label} className="mt-2.5 flex items-center gap-2 text-xs">
-                        <span className="w-10">{label}</span>
-                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#EDF0F4]">
-                          <div className="fit-grow h-full rounded-full" style={{ backgroundColor: color,
-                            width: Math.min(100, value / Math.max(1,goal) * 100) + '%', animationDelay: i * 55 + 'ms' }} />
-                        </div>
-                        <span className="w-28 text-right text-[11px] tabular-nums text-[#596273]"><strong className="text-[#111318]">{value}</strong> / {goal} {unit}</span>
-                      </div>
-                    ))}
+              <BottomSheet label="记录进度" onClose={()=>setGlance(false)}>
+                <div className="px-5 pb-4">
+                  <div className="flex items-center justify-between text-sm font-semibold">
+                    <span>{formatDateLabel(selectedDate)} · 记录进度</span>
+                    <button type="button" className="apple-btn-tinted rounded-full px-4 text-xs" onClick={()=>setGlance(false)}>收起</button>
                   </div>
+                  {([
+                    ['热量', summary.kcalIn, settings.kcalTarget, 'kcal', '#10B981'],
+                    ['蛋白质', summary.protein, settings.proteinTarget, 'g', '#F59E0B'],
+                    ['喝水', summary.waterMl, settings.waterTarget, 'ml', '#0EA5E9'],
+                  ] as const).map(([label,value,goal,unit,color],i) => (
+                    <div key={label} className="mt-2.5 flex items-center gap-2 text-xs">
+                      <span className="w-10">{label}</span>
+                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#EDF0F4]">
+                        <div className="fit-grow h-full rounded-full" style={{ backgroundColor: color,
+                          width: Math.min(100, value / Math.max(1,goal) * 100) + '%', animationDelay: i * 55 + 'ms' }} />
+                      </div>
+                      <span className="w-28 text-right text-[11px] tabular-nums text-[#596273]"><strong className="text-[#111318]">{value}</strong> / {goal} {unit}</span>
+                    </div>
+                  ))}
                 </div>
-              </div>
+              </BottomSheet>
             )}
 
             <span className="hidden truncate text-[11px] text-[#6B7280] sm:inline">
@@ -354,9 +352,11 @@ export default function App() {
 
           <div className="flex shrink-0 items-center gap-1.5">
             <button aria-label="切换生活场景" aria-description={scenes[settings.scene ?? 'home']} aria-haspopup="dialog" aria-expanded={sceneOpen}
-              className="apple-glass-pill flex h-10 items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-emerald-800"
+              className="scene-toggle apple-glass-pill flex h-10 items-center gap-1.5 rounded-full px-3 text-xs font-semibold text-emerald-800"
               onClick={()=>setSceneOpen(true)}>
-              {scenes[settings.scene ?? 'home']}<ChevronDown size={14}/>
+              <span className="max-[370px]:hidden">{scenes[settings.scene ?? 'home']}</span>
+              <span className="min-[370px]:hidden">{settings.scene==='home'||!settings.scene?'居家':scenes[settings.scene]}</span>
+              <ChevronDown size={14}/>
             </button>
             {sceneOpen && <BottomSheet label="切换生活场景" onClose={()=>setSceneOpen(false)}>
               <div className="pb-safe px-5">
@@ -390,7 +390,7 @@ export default function App() {
         {store.saveError && <p role="alert" className="mb-2 text-sm text-red-700">本机保存失败，请先在趋势页导出备份。</p>}
         {tab === 'today' ? (
           <main className="space-y-3.5">
-            <TodayCoach key={selectedDate} input={coachInput} snapshot={coachSnapshot} act={followCoach}
+            <TodayCoach key={'coach-'+selectedDate} input={coachInput} snapshot={coachSnapshot} act={followCoach}
               review={()=>openCoach(coachSnapshot.focus.action==='review'?'plan':'weekly')}
               check={store.checkIn} feel={store.setFeeling}/>
 
@@ -404,7 +404,7 @@ export default function App() {
               <div className="relative z-10 flex items-center justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[#4B5563]">
-                    <span>{today.cheatUsed?'本周弹性餐':onlyBrief?'今天已简记':today.brief?'明细热量 · 不含简记':pendingAmount?'待核量 · 已记估算':partialDay?'仅已记热量':summary.remainingKcal<0?'超出参考预算':isToday?'今日剩余预算':formatDateLabel(selectedDate)+' · 剩余参考预算'}</span>
+                    <span>{today.cheatUsed?'本周弹性餐':onlyBrief?(isToday?'今天已简记':'当日已简记'):today.brief?'明细热量 · 不含简记':pendingAmount?'待核量 · 已记估算':partialDay?'仅已记热量':summary.remainingKcal<0?'超出参考预算':isToday?'今日剩余预算':'当日剩余预算'}</span>
                     {today.cheatUsed && <Sparkles className="h-3.5 w-3.5 text-[#F59E0B]" />}
                     <button
                       type="button"
@@ -413,7 +413,7 @@ export default function App() {
                         setScienceOpen(true);
                       }}
                       aria-label="查看估算方法与资料来源"
-                      className="tactile -my-3 inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[11px] font-medium text-[#4B5563] hover:bg-[#ECFDF5] hover:text-[#059669]"
+                      className="tactile -my-3 inline-flex shrink-0 items-center whitespace-nowrap gap-0.5 px-1.5 py-0.5 text-[11px] font-medium text-[#4B5563] hover:bg-[#ECFDF5] hover:text-[#059669]"
                     >
                       <Info className="h-2.5 w-2.5" />
                       <span>依据</span>
@@ -649,7 +649,7 @@ export default function App() {
             <WaterWaveCard
               waterMl={summary.waterMl}
               targetMl={settings.waterTarget}
-              key={selectedDate} logs={today.waterLogs}
+              key={'water-'+selectedDate} logs={today.waterLogs}
               soundEnabled={settings.soundEnabled}
               onAdd={handleAddWaterWithUndo}
               onShowLogs={()=>setUndoToast(prev=>prev?.onUndo===store.undoLastWater ? null : prev)}
@@ -771,14 +771,15 @@ export default function App() {
               onClick={() => {
                 playTick(settings.soundEnabled);
                 window.scrollTo({ top: 0, behavior: tab === 'today' && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
+                setSelectedDate(getLocalDateStr());
                 setTab('today');
               }}
-              aria-current={tab === 'today' ? 'page' : undefined}
+              aria-current={tab === 'today' && isToday ? 'page' : undefined}
               className={`tactile flex h-11 flex-1 items-center justify-center gap-1 rounded-full text-[13px] font-semibold ${
-                tab === 'today' ? 'bg-white/90 text-[#047857] shadow-sm' : 'text-[#596273]'
+                tab === 'today' && isToday ? 'bg-white/90 text-[#047857] shadow-sm' : 'text-[#596273]'
               }`}
             >
-              <Activity className={`h-4 w-4 ${tab === 'today' ? 'text-[#10B981]' : ''}`} />
+              <Activity className={`h-4 w-4 ${tab === 'today' && isToday ? 'text-[#10B981]' : ''}`} />
               <span>今日</span>
             </button>
 
@@ -810,9 +811,9 @@ export default function App() {
               )}
             </button>
           </div>
-          <button type="button" aria-label="记餐" onClick={()=>{playTick(settings.soundEnabled);openMeal()}}
+          <button type="button" aria-label={isToday?'记餐':'补记 '+formatDateLabel(selectedDate)+' 的餐食'} onClick={()=>{playTick(settings.soundEnabled);openMeal()}}
             className="apple-btn-primary flex size-[52px] shrink-0 items-center justify-center rounded-full">
-            <Plus size={26} strokeWidth={2.4}/>
+            {isToday?<Plus size={26} strokeWidth={2.4}/>:<span className="text-xs font-semibold">补记</span>}
           </button>
         </div>
       </nav>

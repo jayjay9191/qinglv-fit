@@ -293,7 +293,8 @@
   margin: 0 auto;
   width: min(100%,430px);
   max-width: 100%;
-  max-height: 89dvh;
+  max-height: min(89dvh, var(--sheet-room, 89dvh));
+  bottom: var(--keyboard-inset, 0px);
   padding: 0 0 max(env(safe-area-inset-bottom,0px),12px);
   background: white;
   color: var(--ink);
@@ -415,3 +416,17 @@ button.rounded-full, button.h-10, header button, .fit-choice { min-height:40px; 
 @media (prefers-reduced-motion:reduce) {
   button.tactile:active, button.hw-btn:active { transform:none; }
 }
+
+
+/* Keep both date controls and the progress lights reachable on narrow phones. */
+@media (max-width: 370px) {
+  .fit-header, .fit-header > div { gap:4px; }
+  .scene-toggle { padding-inline:8px; gap:2px; }
+  .fit-header button[aria-label="前一天"], .fit-header button[aria-label="后一天"] { width:40px; }
+}
+@media (max-width: 350px) {
+  .scene-toggle { min-width:44px; justify-content:center; padding-inline:3px; }
+  .scene-toggle svg { display:none; }
+  .fit-header .fit-arrive { padding-inline:2px; }
+}
+.fit-sheet input:focus-visible { outline:2px solid #059669; outline-offset:1px; }
