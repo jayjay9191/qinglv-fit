@@ -92,3 +92,16 @@ test('out of scope profiles do not receive automatic proposals', ()=>{
   state.settings.age=65;
   assert.equal(review(state).patch,undefined);
 });
+
+test('复盘可核对单餐日，不用空白日、今天或明确漏记日代替',()=>{
+  const state=fixture();
+  const yesterday=state.days['2026-03-09'];
+  yesterday.meals.pop();
+  state.days['2026-03-08'].meals=[];
+  assert.equal(review(state).quality.auditDay,'2026-03-09');
+  yesterday.dietLog='漏记';
+  assert.equal(review(state).quality.auditDay,undefined);
+  yesterday.dietLog='完整';
+  assert.equal(review(state).quality.auditDay,undefined);
+  assert.equal(review(state).quality.verifiedWeek,0);
+});

@@ -40,6 +40,7 @@ interface CoachSheetProps {
   coachInput: CoachInput;
   activePlan: ActivePlan;
   settings: AppSettings;
+  onAudit: (date:string)=>void;
   onClose: () => void;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onApplyPlanPatch: (patch: PlanPatch, review?: boolean) => void;
@@ -101,7 +102,7 @@ export function CoachSheet({
   coachInput,
   activePlan,
   settings,
-  onClose,
+  onClose, onAudit,
   onUpdateSettings,
   onApplyPlanPatch,
   onQuickWater, onLogPlan, onPrepare,
@@ -439,7 +440,15 @@ export function CoachSheet({
                 <h4 className="text-base font-bold">{review.held ? '本轮观察中' : review.patch ? '建议微调' : '先按原计划执行'}</h4>
                 <span className="text-[11px] text-[#596273]">截至昨日 · 两周对比</span>
               </div>
-              <Journey input={coachInput} plan={activePlan}/>
+              <div>
+                <Journey input={coachInput} plan={activePlan}/>
+                {coachInput.isToday && review.quality.auditDay && (
+                  <button className="apple-btn-tinted mt-1.5 flex w-full items-center justify-between rounded-xl px-3.5 text-xs font-semibold"
+                    onClick={()=>onAudit(review.quality.auditDay!)}>
+                    核对 {review.quality.auditDay.slice(5)} 的饮食<span aria-hidden>查看记录 ›</span>
+                  </button>
+                )}
+              </div>
               {coachInput.isToday && <CoachCheck input={coachInput} save={onCheck} update={onUpdateSettings}/>}
               {!!review.strength.length && <details className="group rounded-2xl bg-slate-50 px-3 text-xs text-slate-700">
                 <summary className="flex min-h-11 cursor-pointer items-center gap-2">

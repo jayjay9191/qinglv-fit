@@ -11,7 +11,7 @@ import {
   RotateCcw,
   Sparkles,
 } from 'lucide-react';
-import { foodKey, type mealMemory } from '../utils/mealMemory';
+import { foodKey, type mealMemory, type repeatMeal } from '../utils/mealMemory';
 import type { AppSettings, MealEntry } from '../types';
 import { playSuccess, playTick, triggerHaptic } from '../utils/sound';
 import {
@@ -27,6 +27,7 @@ import { RollingNumber } from './RollingNumber';
 
 interface PhotoMealPanelProps {
   editing?: MealEntry;
+  repeat?:ReturnType<typeof repeatMeal>;
   memory: ReturnType<typeof mealMemory>;
   settings: AppSettings;
   soundEnabled: boolean;
@@ -36,6 +37,7 @@ interface PhotoMealPanelProps {
 
 export function PhotoMealPanel({
   editing,
+  repeat,
   memory,
   settings,
   soundEnabled,
@@ -238,6 +240,19 @@ export function PhotoMealPanel({
         }}
       />
 
+      {repeat && !result && !analyzing && !editing && (
+        <section key={repeat.meal.id} aria-label="复用上一餐" className="fit-arrive rounded-2xl bg-emerald-50 px-3 py-2.5 text-xs">
+          <div className="flex items-center justify-between gap-2 text-emerald-900">
+            <strong>{repeat.label} {repeat.meal.time} · 这次也吃这些？</strong>
+            <span className="shrink-0 font-semibold">约 {repeat.meal.kcal} kcal</span>
+          </div>
+          <p className="my-1.5 break-words leading-5 text-slate-700">{repeat.meal.name}</p>
+          <div className="flex items-center justify-between gap-1">
+            <button type="button" className="rounded-full px-1 font-semibold text-emerald-800" onClick={()=>reuse(repeat.meal)}>调整份量</button>
+            <button type="button" className="apple-btn-tinted rounded-full px-4 font-bold" onClick={()=>onConfirmMeal(repeat.meal)}>照旧记入</button>
+          </div>
+        </section>
+      )}
       {!trial && !editing && <AiKeyBar
         settings={settings}
         soundEnabled={soundEnabled}
@@ -276,7 +291,7 @@ export function PhotoMealPanel({
             </button>
           </div>
 
-          {memory.recent.length > 0 && (
+          {!repeat && memory.recent.length > 0 && (
             <div className="no-scrollbar flex items-center gap-2 overflow-x-auto">
               <span className="shrink-0 text-xs font-semibold text-[#596273]">再吃一次</span>
               {memory.recent.map(meal => (

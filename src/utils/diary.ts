@@ -42,6 +42,7 @@ export function customNutrition(grams: string, kcal: string, protein: string) {
   const g = Number(grams), k = Number(kcal), p = Number(protein);
   if (!Number.isInteger(g) || g < 1 || g > 9999) return '请填写 1–9999 的整数克数';
   if (!Number.isFinite(k) || Math.round(k) < 1 || k > 9999) return '请检查这份餐食的总热量';
+  if (!protein.trim()) return '请填写蛋白质，确实没有可填 0';
   if (!Number.isFinite(p) || p < 0 || p > g) return '蛋白质克数应在 0 和总重量之间';
   return { grams: g, kcal: Math.round(k), protein: Math.round(p * 10) / 10 };
 }

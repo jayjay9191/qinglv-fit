@@ -1,9 +1,9 @@
 import { getTimeStr } from '../store/useFitStore';
 import { customNutrition } from '../utils/diary';
 import { BriefEntry,MenuPicker } from './MealShortcuts';
-import type {BriefMeal} from '../types';
+import type {BriefMeal,FitState} from '../types';
 import { BottomSheet } from './BottomSheet';
-import type { mealMemory } from '../utils/mealMemory';
+import {repeatMeal, type mealMemory} from '../utils/mealMemory';
 import { useMemo, useState } from 'react';
 import { AlertTriangle, Camera, Check, Copy, Plus, Search, ShieldCheck, X } from 'lucide-react';
 import foodsRaw from '../data/foods-cn.json';
@@ -25,6 +25,7 @@ interface MealSheetProps {
   memory: ReturnType<typeof mealMemory>;
   open: boolean;
   presets: QuickMealPreset[];
+  days: FitState['days'];
   recentMeals: MealEntry[];
   settings: AppSettings;
   soundEnabled: boolean;
@@ -43,7 +44,7 @@ const CAT_LABELS: Array<{ key: PresetCategory | 'all'; label: string }> = [
   { key: 'breakfast', label: '早餐' },
 ];
 
-export function MealSheet({date,isToday,brief,saveBrief,needProtein,
+export function MealSheet({days,date,isToday,brief,saveBrief,needProtein,
   open,
   presets,
   recentMeals,
@@ -108,6 +109,8 @@ export function MealSheet({date,isToday,brief,saveBrief,needProtein,
     return [...first,...variants].slice(0,14);
   }, [query]);
 
+  const repeat=useMemo(()=>open ? repeatMeal(days,date,time,settings.ignoreHistory || !!settings.avoidFoods?.trim()) : undefined,
+    [open,days,date,time,settings.ignoreHistory,settings.avoidFoods]);
   if (!open) return null;
 
   const quickLog = (name: string, kcal: number, protein: number, carb?: number, fat?: number, parts?: MealEntry['parts'], demo?: boolean) => {
@@ -208,10 +211,19 @@ export function MealSheet({date,isToday,brief,saveBrief,needProtein,
         </div>
 
         <div className="mb-2 flex shrink-0 items-center justify-between px-5 text-xs text-slate-600">
-          <span>{isToday ? '今天' : '补记 '+date.slice(5).replace('-','/')} · 用餐时间</span>
+          {isToday ? <span>今天 · 用餐时间</span> : <>
+            <span className="shrink-0">补记 {date.slice(5).replace('-','/')}</span>
+            <div role="group" aria-label="快捷选择用餐时间" className="flex">
+              {['08:00','12:00','18:30'].map((value,i)=>
+                <button key={value} type="button" aria-pressed={time===value}
+                  aria-label={['早餐','午餐','晚餐'][i]+' '+value}
+                  className="fit-choice min-h-10 w-9 rounded-xl font-semibold aria-pressed:bg-emerald-50 aria-pressed:text-emerald-800"
+                  onClick={()=>setTime(value)}>{'早午晚'[i]}</button>)}
+            </div>
+          </>}
           <input aria-label="用餐时间" type="time" value={time}
             onChange={e=>{if(e.target.value)setTime(e.target.value)}}
-            className="min-h-10 rounded-xl bg-slate-100 px-3 font-medium text-slate-900" />
+            className="min-h-10 min-w-0 rounded-xl bg-slate-100 px-2 font-medium text-slate-900" />
         </div>
         <div hidden={tab!=='photo'} className="fit-content no-scrollbar flex-1 overflow-y-auto overscroll-contain px-4 pb-4">
             <BriefEntry value={brief} save={v=>{saveBrief(v);onClose()}}/>
@@ -219,7 +231,7 @@ export function MealSheet({date,isToday,brief,saveBrief,needProtein,
               settings={settings}
               soundEnabled={soundEnabled}
               onUpdateSettings={onUpdateSettings}
-              memory={memory}
+              repeat={repeat} memory={memory}
               onConfirmMeal={(m) => quickLog(m.name, m.kcal, m.protein, m.carb, m.fat, m.parts, m.demo)}
             />
         </div>

@@ -51,6 +51,11 @@ export function reviewPlan(state: FitState, date: string, floor: number, theory?
     return total<Math.max(floor,settings.kcalTarget*0.8) || (threeMealsTypical && eatingWindows(list)<3);
   };
   const suspect=dates.find(incomplete);
+  // Offer a diary shortcut for isolated entries without changing calibration rules.
+  const auditDay=suspect ?? dates.slice(0,7).find(k=>{
+    const list=validMeals(k);
+    return !state.days[k]?.dietLog && list.length>0 && !multiple(list);
+  });
   const minutesOn = (key:string) => key<since ? 0 : state.days[key]?.workouts.reduce((sum,w)=>sum+w.minutes,0) ?? 0;
   const summarize = (keys: string[]) => {
     const kg = keys.flatMap(key => weights.get(key) ?? []);
@@ -354,7 +359,7 @@ export function reviewPlan(state: FitState, date: string, floor: number, theory?
   const maintained=comparable.filter(({samples:[a,b]})=>a.total>=b.total).length;
   const performance=comparable.length?'同重量同组数，'+maintained+'/'+comparable.length+' 个动作总次数持平或增加。':'还没有两次同重量同组数的动作可比。';
   const waistText=waistDelta!==null?'腰围 '+reference!.waist+' → '+latest.waist+' cm。':latest?'最近腰围 '+latest.waist+' cm，隔至少 7 天再比较。':'腰围选填，间隔至少 7 天比较。';
-  const quality={verifiedWeek,waistText,performance,waistDelta,confirmed,partial:dates.filter(k=>state.days[k]?.dietLog==='漏记').length};
+  const quality={auditDay,verifiedWeek,waistText,performance,waistDelta,confirmed,partial:dates.filter(k=>state.days[k]?.dietLog==='漏记').length};
   if(!checkIn?.restToday && !journey.recover && !localRecovery && !fast && !consolidating && !reached && !maintenance && !declining && !hardToday){
     if(checkIn?.poorSleep)journey.focus='昨晚没睡好，今天可以休息或缩短训练，不加量。';
     else if(checkIn?.sore)journey.focus='今天避开'+checkIn.sore+'，不适就停下，不用补练。';

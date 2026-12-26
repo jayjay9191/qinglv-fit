@@ -78,6 +78,7 @@ export default function App() {
 function FitApp({trial,setup,enter}:{trial:boolean;setup:boolean;enter:(mode:Entry)=>void}){
   const store = useFitStore(trial);
   const [tab, setTab] = useState<MainTab>('today');
+  const [auditDate,setAuditDate]=useState<string>();
   const [energyOpen, setEnergyOpen] = useState(false);
   const [sceneOpen, setSceneOpen] = useState(false);
   const [glance, setGlance] = useState(false);
@@ -121,6 +122,23 @@ function FitApp({trial,setup,enter}:{trial:boolean;setup:boolean;enter:(mode:Ent
   } = store;
   const { settings } = state;
   const mealLog = useMemo(() => newestMeals(today.meals), [today.meals]);
+
+  function changeDay(date:string){
+    setAuditDate(undefined);
+    setSelectedDate(date);
+  }
+
+  function showDiary(date:string,audit=false){
+    setCoachOpen(false);
+    setAuditDate(audit?date:undefined);
+    setSelectedDate(date);
+    setTab('today');
+    requestAnimationFrame(()=>{
+      const log=document.getElementById(audit?'meal-audit':'meal-log');
+      if(log)log.scrollIntoView({block:'center'});
+      else window.scrollTo({top:0});
+    });
+  }
 
   // Keep the selected diary day while the editor is open, including across midnight.
   function openMeal(entry?: MealEntry) {
@@ -166,7 +184,8 @@ function FitApp({trial,setup,enter}:{trial:boolean;setup:boolean;enter:(mode:Ent
   // 3-pillar daily execution micro-LEDs: Calorie control, Protein target, Hydration target
   const pendingAmount=today.meals.some(m=>!m.demo && !m.isCheat && m.parts?.some(p=>p.uncertain));
   const onlyBrief=!!today.brief && !today.meals.some(m=>!m.demo&&!m.isCheat);
-  const partialDay=pendingAmount || today.dietLog==='漏记';
+  const auditing=auditDate===selectedDate && !isToday;
+  const partialDay=pendingAmount || today.dietLog==='漏记' || (auditing && !today.dietLog);
   const pillarKcalOk = !pendingAmount && today.dietLog==='完整' && !today.cheatUsed && summary.kcalIn>=science.safeKcalMin && summary.remainingKcal>=0;
   const pillarProteinOk = summary.protein >= settings.proteinTarget * 0.85;
   const pillarWaterOk = summary.waterMl >= settings.waterTarget;
@@ -255,7 +274,7 @@ function FitApp({trial,setup,enter}:{trial:boolean;setup:boolean;enter:(mode:Ent
 
   function followCoach(){
     const action=coachSnapshot.focus.action;
-    if(action==='today')return setSelectedDate(store.liveDate);
+    if(action==='today')return changeDay(store.liveDate);
     if(action==='meal')return openMeal();
     if(action==='resume'){document.getElementById('guided-session')?.click();return}
     if(action==='check'){
@@ -277,6 +296,10 @@ function FitApp({trial,setup,enter}:{trial:boolean;setup:boolean;enter:(mode:Ent
   if (!settings.profileMode || configuring) return <ProfileSetup preview={()=>enter('trial')} store={store} close={() => configure(false)}/>;
   if (settings.profileMode !== 'guided' || latestWeight < 18.5 * (settings.heightCm/100)**2) return <Journal preview={()=>enter('trial')} store={store} edit={()=>configure(true)}/>;
 
+  const dietChoices=!today.brief && !today.cheatUsed && today.meals.some(m=>!m.demo) &&
+    (['完整','漏记'] as const).map(v=><button key={v} className="fit-choice min-h-10 rounded-xl bg-slate-50 px-3 aria-pressed:bg-emerald-100 aria-pressed:text-emerald-900" aria-pressed={today.dietLog===v}
+      onClick={()=>store.checkIn({dietLog:today.dietLog===v?undefined:v})}>{v==='完整'?'记全了':'有漏记'}</button>);
+
   return (
     <div className="relative z-10 min-h-dvh text-[#111318]" data-light={atmosphere.greeting}>
       <div className="mx-auto min-h-dvh w-full max-w-[430px] px-4 pt-safe pb-nav-safe">
@@ -296,7 +319,7 @@ function FitApp({trial,setup,enter}:{trial:boolean;setup:boolean;enter:(mode:Ent
                 type="button"
                 onClick={() => {
                   playTick(settings.soundEnabled);
-                  setSelectedDate(shiftDate(selectedDate, -1));
+                  changeDay(shiftDate(selectedDate, -1));
                 }}
                 aria-label="前一天"
                 className="tactile flex h-9 w-9 items-center justify-center rounded-full text-[#6B7280] hover:text-[#111318]"
@@ -305,7 +328,7 @@ function FitApp({trial,setup,enter}:{trial:boolean;setup:boolean;enter:(mode:Ent
               </button>
               <button type="button" key={selectedDate} disabled={isToday}
                 aria-label={isToday ? '今天' : formatDateLabel(selectedDate) + '，点按回到今天'}
-                onClick={() => { playTick(settings.soundEnabled); setSelectedDate(getLocalDateStr()); }}
+                onClick={() => { playTick(settings.soundEnabled); changeDay(getLocalDateStr()); }}
                 className="fit-arrive whitespace-nowrap px-1.5 text-[13px] font-bold tracking-tight text-[#047857] disabled:text-[#111318]">
                 {formatDateLabel(selectedDate)}
               </button>
@@ -314,7 +337,7 @@ function FitApp({trial,setup,enter}:{trial:boolean;setup:boolean;enter:(mode:Ent
                 disabled={isToday}
                 onClick={() => {
                   playTick(settings.soundEnabled);
-                  setSelectedDate(shiftDate(selectedDate, 1));
+                  changeDay(shiftDate(selectedDate, 1));
                 }}
                 aria-label="后一天"
                 className={`tactile flex h-9 w-9 items-center justify-center rounded-full text-[#6B7280] ${
@@ -423,9 +446,27 @@ function FitApp({trial,setup,enter}:{trial:boolean;setup:boolean;enter:(mode:Ent
         {store.saveError && <p role="alert" className="mb-2 text-sm text-red-700">本机保存失败，请先在趋势页导出备份。</p>}
         {tab === 'today' ? (
           <main className="space-y-3.5">
-            <TodayCoach key={'coach-'+selectedDate} input={coachInput} snapshot={coachSnapshot} act={followCoach}
+            {auditing ? (
+              <section id="meal-audit" className="fit-arrive rounded-[24px] bg-white p-4">
+                <div className="flex items-center justify-between text-sm font-bold">
+                  <h2>{selectedDate.slice(5)} · 饮食核对</h2>
+                  <button className="rounded-full px-2 text-xs text-emerald-800" onClick={()=>{
+                    changeDay(getLocalDateStr());
+                    window.scrollTo(0,0);
+                    openCoach('weekly');
+                  }}>返回复盘</button>
+                </div>
+                <p role="status" className="mb-2 text-xs leading-5 text-slate-600">
+                  {today.dietLog==='漏记'?'已保留记录，这天不参与热量校准。':pendingAmount?'点开标有待核量的餐食，核对每项份量。':today.dietLog==='完整'?'已确认记全，返回复盘查看更新。':'核对下方明细。记得的可以补上，想不起来就选「有漏记」。'}
+                </p>
+                <div className="flex gap-2 text-xs">
+                  <button className="apple-btn-tinted flex-1 rounded-xl font-bold" onClick={()=>openMeal()}>补记这一天</button>
+                  {dietChoices}
+                </div>
+              </section>
+            ) : <TodayCoach key={'coach-'+selectedDate} input={coachInput} snapshot={coachSnapshot} act={followCoach}
               review={()=>openCoach(coachSnapshot.focus.action==='review'?'plan':'weekly')}
-              check={store.checkIn} feel={store.setFeeling}/>
+              check={store.checkIn} feel={store.setFeeling}/>}
 
             {/* 1. Flagship Apple Health Hero Card */}
             <section
@@ -669,10 +710,9 @@ function FitApp({trial,setup,enter}:{trial:boolean;setup:boolean;enter:(mode:Ent
                       {(['还饿','刚好','有点撑'] as const).map(v=><button type="button" key={v} className="fit-choice min-h-10 shrink-0 rounded-xl bg-slate-50 px-2 aria-pressed:bg-emerald-700 aria-pressed:text-white" aria-pressed={m.fullness===v} onClick={()=>store.rateMeal(m.id,m.fullness===v?undefined:v)}>{v}</button>)}
                     </div>)}
                   </details>}
-                  {!today.brief && !today.cheatUsed && today.meals.some(m=>!m.demo) && <div className="flex items-center gap-2 py-1 text-[11px] text-slate-500">
-                    <span className="mr-auto" role="status">{today.dietLog==='漏记'?'不参与饮食校准':pendingAmount?'点餐食核对份量':today.dietLog?'已记全 · 修改后需再确认':'全天饮食记全了吗？'}</span>
-                    {(['完整','漏记'] as const).map(v=><button key={v} className="fit-choice min-h-9 rounded-xl bg-slate-50 px-3 aria-pressed:bg-emerald-100 aria-pressed:text-emerald-900" aria-pressed={today.dietLog===v}
-                      onClick={()=>store.checkIn({dietLog:today.dietLog===v?undefined:v})}>{v==='完整'?'记全了':'有漏记'}</button>)}
+                  {!auditing && dietChoices && <div className="flex items-center gap-2 py-1 text-[11px] text-slate-500">
+                    <span className="mr-auto" role="status">{today.dietLog==='漏记'?'不参与饮食校准':pendingAmount?'点餐食核对份量':today.dietLog?'已记全 · 修改后需再确认':isToday?'全天饮食记全了吗？':selectedDate.slice(5)+' 饮食记全了吗？'}</span>
+                    {dietChoices}
                   </div>}
                 </div>
               )}
@@ -736,15 +776,7 @@ function FitApp({trial,setup,enter}:{trial:boolean;setup:boolean;enter:(mode:Ent
             />
           </main>
         ) : (
-          <TrendsTab liveDate={store.liveDate} selectedDate={selectedDate} onDay={date=>{
-            setSelectedDate(date);
-            setTab('today');
-            requestAnimationFrame(()=>{
-              const log=document.getElementById('meal-log');
-              if(log)log.scrollIntoView({block:'center'});
-              else window.scrollTo({top:0});
-            });
-          }} onProfile={()=>trial?enter('setup'):configure(true)}
+          <TrendsTab liveDate={store.liveDate} selectedDate={selectedDate} onDay={date=>showDiary(date)} onProfile={()=>trial?enter('setup'):configure(true)}
             weights={state.weights}
             review={review}
             onReview={() => openCoach('weekly')}
@@ -804,7 +836,7 @@ function FitApp({trial,setup,enter}:{trial:boolean;setup:boolean;enter:(mode:Ent
               onClick={() => {
                 playTick(settings.soundEnabled);
                 window.scrollTo({ top: 0, behavior: tab === 'today' && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
-                setSelectedDate(getLocalDateStr());
+                changeDay(getLocalDateStr());
                 setTab('today');
               }}
               aria-current={tab === 'today' && isToday ? 'page' : undefined}
@@ -878,7 +910,7 @@ function FitApp({trial,setup,enter}:{trial:boolean;setup:boolean;enter:(mode:Ent
         }}
         open={mealSheetOpen}
         presets={state.presets}
-        recentMeals={recentMeals}
+        days={state.days} recentMeals={recentMeals}
         memory={memory}
         settings={settings}
         soundEnabled={settings.soundEnabled}
@@ -888,7 +920,7 @@ function FitApp({trial,setup,enter}:{trial:boolean;setup:boolean;enter:(mode:Ent
         onAddPreset={store.addPreset}
       />
 
-      <CoachSheet key={selectedDate}
+      <CoachSheet key={selectedDate} onAudit={date=>showDiary(date,true)}
         onPrepare={session=>{
           setPrepared({key:workoutKey,session});
           setCoachOpen(false);setTab('today');
