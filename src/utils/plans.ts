@@ -6,7 +6,7 @@ export const scenes = {
 };
 const table = new Map(foods.map(row => [String(row[0]), row]));
 const labels = {
-  '熟米饭': '米饭（蒸，代表值）', '熟面条': '面条（富强粉，煮）', '馒头': '馒头（代表值）',
+  '生大米': '稻米（代表值）', '熟米饭': '米饭（蒸，代表值）', '熟面条': '面条（富强粉，煮）', '馒头': '馒头（代表值）',
   '燕麦干重': '燕麦', '煮鸡蛋': '鸡蛋（煮）', '纯牛奶': '纯牛奶（代表值，全脂）', '豆浆': '豆浆',
   '香蕉': '香蕉', '葡萄': '葡萄［代表值］', '炒花生仁': '花生仁（炒）',
   '青菜': '小白菜［青菜，油菜］', '胡萝卜': '胡萝卜［红萝卜，黄萝卜］', '北豆腐': '豆腐（北豆腐）',
@@ -14,7 +14,7 @@ const labels = {
   '豆腐干': '豆腐干（代表值）', '酱牛肉': '牛肉（酱，五香）', '菜籽油': '菜籽油［青油］',
 };
 type Food = keyof typeof labels;
-function part(name: Food, grams: number): MealPart {
+export function part(name: Food, grams: number): MealPart {
   const row = table.get(labels[name]);
   if (!row) throw new Error('食物库缺少 ' + name);
   return { name, grams, kcalPer100g: +row[1], proteinPer100g: +row[2], carbPer100g: +row[3], fatPer100g: +row[4] };

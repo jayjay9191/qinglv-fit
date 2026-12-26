@@ -227,7 +227,7 @@ export function MealSheet({days,date,isToday,brief,saveBrief,needProtein,
         </div>
         <div hidden={tab!=='photo'} className="fit-content no-scrollbar flex-1 overflow-y-auto overscroll-contain px-4 pb-4">
             <BriefEntry value={brief} save={v=>{saveBrief(v);onClose()}}/>
-            <PhotoMealPanel
+            <PhotoMealPanel backfill={!isToday}
               settings={settings}
               soundEnabled={soundEnabled}
               onUpdateSettings={onUpdateSettings}

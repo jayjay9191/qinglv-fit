@@ -1,8 +1,12 @@
+import { checkEstimate, weighedMeal } from './mealEstimate.ts';
 import type { AppSettings, MealPart } from '../types';
 
 export interface RecognizedFoodItem extends MealPart {
   id: string;
   included: boolean;
+  reference?: boolean;
+  duplicate?: boolean;
+  fromLabel?:boolean;
   uncertain?: boolean;
 }
 
@@ -10,7 +14,7 @@ export interface VisionMealResult {
   title: string;
   coachComment: string;
   items: RecognizedFoodItem[];
-  source: 'vision-api' | 'demo' | 'history';
+  source: 'local' | 'vision-api' | 'demo' | 'history';
 }
 
 export const VISION_PRESETS = [
@@ -73,7 +77,7 @@ export function compressImageToDataUrl(file: File, maxDim = 1024, quality = 0.82
 export function getDemoVisionResult(): VisionMealResult {
   return {
     title: '食堂三格盘（示例识别）',
-    coachComment: '米饭略多，建议主动拨掉 1/3（约 60g），鸡腿去皮吃，这顿热量和蛋白就非常漂亮。',
+    coachComment: '按熟饭、去皮去骨鸡腿肉估算，请按实际吃的份量调整。',
     source: 'demo',
     items: [
       {
@@ -110,11 +114,20 @@ export function getDemoVisionResult(): VisionMealResult {
   };
 }
 
+function mealRules(settings:AppSettings){
+  const scene=settings.mealSource==='family'?'家常饭，区分整盘和个人吃的量，不默认均分。':
+    settings.mealSource==='delivery'?'外卖，核对酱包、饮料、剩余汤汁和包装净含量。':'食堂，按格区分主食和菜，鸡腿排骨扣除骨头。';
+  return `常用场景仅供参考，实际输入优先：${scene}
+只记实际吃的可食重量。扣除剩饭、没喝的汤、骨头和外包装。合菜只算个人份，未说明分量就标待核对。整道菜与拆分原料二选一，含油菜不重复列油。相同食物合并。
+生米写生大米，白饭写熟米饭，炒饭不可简写。营养值全部按每100克，不是整份。仅当包装营养表清晰时，额外原样抄录 label 对象，格式为 {"perGrams":100,"energy":560,"unit":"kJ","protein":3,"carb":20,"fat":4}，单位只能是 kJ 或 kcal，perGrams 是标签对应的重量，不是吃下的重量。不要把毫升当克。无标签时省略 label。照片估重或份量不明确时 uncertain:true。`;
+}
+
 export async function analyzeMealPhoto(
   imageDataUrl: string,
   settings: AppSettings
 ): Promise<VisionMealResult> {
-  const prompt = `你是食物记录助手。区分生熟、烹饪方式、去皮与否，食物名称不要含份量。熟白米饭统一叫“熟米饭”。
+  const prompt = `${mealRules(settings)}
+你是食物记录助手。区分生熟、烹饪方式、去皮与否，食物名称不要含份量。熟白米饭统一叫“熟米饭”。
 只记录可食部分，避免把配料和整道菜重复计算。明确给出的克数优先。看不清食材、油量或份量时标记 uncertain 为 true，不要虚构精度。没有可辨认的食物时返回空 items。
 请识别这张餐盘/食物照片中的每一种主要食物，结合常见食堂餐盘/餐具比例估算可食部克数（grams），并给出每100g的估算热量与宏量营养素。
 严格只输出纯 JSON，不要任何多余文字或 markdown 之外的内容，格式如下：
@@ -146,6 +159,8 @@ export async function analyzeMealText(
   sentence: string,
   settings: AppSettings
 ): Promise<VisionMealResult> {
+  const local=weighedMeal(sentence);
+  if(local)return local;
   const apiKey = (settings.aiApiKey || settings.visionApiKey || '').trim();
   const baseUrl = (
     settings.aiBaseUrl ||
@@ -158,7 +173,8 @@ export async function analyzeMealText(
     throw new Error('NO_API_KEY');
   }
 
-  const prompt = `你是食物记录助手。区分生熟、烹饪方式、去皮与否，食物名称不要含份量。熟白米饭统一叫“熟米饭”。
+  const prompt = `${mealRules(settings)}
+你是食物记录助手。区分生熟、烹饪方式、去皮与否，食物名称不要含份量。熟白米饭统一叫“熟米饭”。
 只记录可食部分，避免把配料和整道菜重复计算。明确给出的克数优先。看不清食材、油量或份量时标记 uncertain 为 true，不要虚构精度。没有可辨认的食物时返回空 items。
 用户口述/输入了刚吃的一餐：「${sentence}」
 请把它拆解成具体食物项，结合国内常见食堂/便利店份量给出合理克数（grams）及每100g热量和宏量营养素。
@@ -213,7 +229,8 @@ function parseMealResponse(data: { choices?: { message?: { content?: string } }[
   if (!Array.isArray(parsed?.items) || !parsed.items.length) {
     throw new Error('没认出食物，试试换个角度或输入菜名');
   }
-  const items = parsed.items.map((it: Partial<RecognizedFoodItem>, index: number) => {
+  const seen=new Set<string>();
+  const items = parsed.items.map((it: Partial<RecognizedFoodItem> & {label?:{perGrams:number;energy:number;unit:string;protein:number;carb:number;fat:number}}, index: number) => {
     const number = (value: unknown, max: number) => {
       if ((typeof value !== 'number' && typeof value !== 'string') || !String(value).trim()
           || !Number.isFinite(+value) || +value < 0 || +value > max) {
@@ -223,14 +240,19 @@ function parseMealResponse(data: { choices?: { message?: { content?: string } }[
     };
     const grams = Math.round(number(it?.grams, 9999));
     if (!grams || typeof it?.name !== 'string' || !it.name.trim()) throw new Error('缺少菜名或克数，请重试');
-    return {
+    const label=it.label;
+    if(label && label.unit!=='kJ' && label.unit!=='kcal')throw new Error('请核对营养标签的能量单位');
+    const basis=label?number(label.perGrams,9999):100;
+    if(!basis)throw new Error('请核对营养标签的每份克数');
+    const per100=(value:unknown,max:number)=>number(number(value,99999)*100/basis,max);
+    return checkEstimate({
       id: String(index), included: true, name: it.name.trim().slice(0, 60), grams,
-      uncertain: it.uncertain !== false,
-      kcalPer100g: number(it.kcalPer100g, 1000),
-      proteinPer100g: number(it.proteinPer100g, 100),
-      carbPer100g: number(it.carbPer100g, 100),
-      fatPer100g: number(it.fatPer100g, 100),
-    };
+      uncertain:true,fromLabel:!!label,
+      kcalPer100g:label?number(number(label.energy,999999)*100/basis/(label.unit==='kJ'?4.184:1),1000):number(it.kcalPer100g,1000),
+      proteinPer100g:per100(label?label.protein:it.proteinPer100g,100),
+      carbPer100g:per100(label?label.carb:it.carbPer100g,100),
+      fatPer100g:per100(label?label.fat:it.fatPer100g,100),
+    },seen);
   });
   return {
     title: typeof parsed.title === 'string' && parsed.title.trim() ? parsed.title.trim().slice(0, 40) : fallback,
