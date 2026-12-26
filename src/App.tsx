@@ -269,7 +269,7 @@ function FitApp({trial,setup,enter}:{trial:boolean;setup:boolean;enter:(mode:Ent
 
   const handleRemoveWorkoutWithUndo = (w: (typeof today.workouts)[number]) => {
     store.removeWorkout(w.id);
-    showUndoToast(`已删除 ${w.tags[0] || '训练'}`, () => store.restoreWorkout(w), '恢复');
+    showUndoToast(`已删除 ${w.tags[0] || '训练'}`, () => store.restoreWorkout(w.id), '恢复');
   };
 
   function followCoach(){
@@ -725,6 +725,10 @@ function FitApp({trial,setup,enter}:{trial:boolean;setup:boolean;enter:(mode:Ent
               key={'water-'+selectedDate} logs={today.waterLogs}
               soundEnabled={settings.soundEnabled}
               onAdd={handleAddWaterWithUndo}
+              onRemove={log=>{
+                store.removeWater(log.id);
+                showUndoToast(`已删除 ${log.time || ''} · ${log.ml ?? log.effectiveMl} ml`,()=>store.restoreWater(log.id),'恢复');
+              }}
               onShowLogs={()=>setUndoToast(prev=>prev?.onUndo===store.undoLastWater ? null : prev)}
               onUndo={() => {
                 store.undoLastWater();

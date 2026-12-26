@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { customNutrition, newestMeals, portionBase, scaleMeal, mealSnapshot, undoMeal } from '../src/utils/diary.ts';
+import { customNutrition, newestMeals, portionBase, restoreRow, scaleMeal, mealSnapshot, undoMeal } from '../src/utils/diary.ts';
 import { diarySuggestions } from '../src/utils/mealMemory.ts';
 
 const meal = { id:'b', time:'12:05', name:'荞麦面 350g', kcal:520, protein:24, fat:16, carb:70 };
@@ -67,4 +67,22 @@ test('consecutive deletes: undo B does not resurrect A',()=>{
   const first={meals:[meal],dietLog:undefined};
   const second={meals:[],steps:800};
   assert.deepEqual(undoMeal(second,mealSnapshot(first,'b')),{...first,steps:800});
+});
+
+test('恢复餐食后，不能沿用删除之后才做的全天确认',()=>{
+  const snapshot=mealSnapshot({...before,dietLog:undefined},'b');
+  const day={meals:[before.meals[0]],dietLog:'完整'};
+  assert.equal(undoMeal(day,snapshot).dietLog,undefined);
+  assert.equal(undoMeal(day,mealSnapshot({...before,dietLog:undefined},'a')).dietLog,undefined);
+  assert.equal(undoMeal(day,mealSnapshot({...before,meals:[{...meal,demo:true}]},'b')).dietLog,'完整');
+});
+
+test('饮水与训练恢复原顺序，保留期间新增和删除的记录，不重复插入',()=>{
+  const [a,b,c,d,e]='abcde'.split('').map(id=>({id}));
+  const original=[a,b,c,d];
+  assert.deepEqual(restoreRow(original,[a,c,d],'b'),original);
+  assert.deepEqual(restoreRow(original,[e,a,d],'b'),[e,a,b,d]);
+  assert.deepEqual(restoreRow(original,[c,d],'b'),[b,c,d]);
+  assert.deepEqual(restoreRow(original,[a,b,c],'d'),original);
+  assert.equal(restoreRow(original,original,'b'),original);
 });

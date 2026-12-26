@@ -56,3 +56,14 @@ test('legacy meals without IDs remain separately editable and have sortable time
   assert.notEqual(a.id,b.id);
   assert.deepEqual(prepareRestore(backupJson(restored),local,base,date).days,restored.days);
 });
+
+test('拒绝异常杯量、时间和饮品类型，兼容只含有效水量的旧记录',()=>{
+  const date='2026-12-20';
+  const restore=fields=>prepareRestore(backupJson({...base,days:{[date]:{
+    date,steps:0,meals:[],workouts:[],waterLogs:[{effectiveMl:250,...fields}]
+  }}}),local,base,date).days[date].waterLogs[0];
+  assert.equal(restore({}).effectiveMl,250);
+  assert.equal(restore({ml:250,time:'8:30',drinkType:'tea'}).ml,250);
+  for(const invalid of [{ml:-100},{ml:{}},{time:'24:00'},{time:{}},{drinkType:'milk'}])
+    assert.throws(()=>restore(invalid));
+});

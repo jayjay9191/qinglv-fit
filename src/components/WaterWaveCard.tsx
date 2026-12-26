@@ -1,6 +1,6 @@
 import { BottomSheet } from './BottomSheet';
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, Coffee, Droplets, Leaf, RotateCcw, X } from 'lucide-react';
+import { Check, ChevronDown, Coffee, Droplets, Leaf, RotateCcw, Trash2, X } from 'lucide-react';
 import { DRINK_META } from '../data/presets';
 import type { DrinkType, WaterEntry } from '../types';
 import { playSuccess, playTick, playWaterDrop, triggerHaptic } from '../utils/sound';
@@ -14,6 +14,7 @@ interface WaterWaveCardProps {
   soundEnabled: boolean;
   onAdd: (ml: number, drinkType: DrinkType) => void;
   onUndo: () => void;
+  onRemove: (entry:WaterEntry)=>void;
   onShowLogs: () => void;
 }
 
@@ -33,7 +34,7 @@ export function WaterWaveCard({
   logs,
   soundEnabled,
   onAdd,
-  onUndo, onShowLogs,
+  onUndo, onShowLogs, onRemove,
 }: WaterWaveCardProps) {
   const hasLogs = logs.length>0;
   const [expanded,expand] = useState(false);
@@ -338,7 +339,7 @@ export function WaterWaveCard({
                 </span>
                 <span className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-slate-600">
                   {hasLogs ? <>
-                    <span key={logs[0].id} className="fit-arrive mono">上次 {logs[0].time} · {pct>=100 ? "已达标" : "还差 "+(targetMl-waterMl)+" ml"}</span>
+                    <span key={logs[0].id} className="fit-arrive mono">上次 {logs[0].time || '时间未知'} · <span className="whitespace-nowrap">{pct>=100 ? "已达标" : "还差 "+(targetMl-waterMl)+" ml"}</span></span>
                     <ChevronDown size={13} className={expanded?'rotate-180 transition-transform':'transition-transform'}/>
                   </> : '点下方记录第一杯'}
                 </span>
@@ -390,10 +391,20 @@ export function WaterWaveCard({
               <span>最近优先</span>
             </div>
             <ol className="max-h-32 divide-y divide-sky-900/5 overflow-y-auto overscroll-contain">
-              {logs.map(log=><li key={log.id} className="fit-arrive mono flex items-center gap-3 py-2">
-                <span className="text-slate-500">{log.time}</span>
+              {logs.map(log=><li key={log.id} className="fit-arrive mono flex items-center gap-2">
+                <span className="text-slate-500">{log.time || '—'}</span>
                 {DRINK_META[log.drinkType]?.label || '饮水'}
                 <span className="ml-auto font-semibold">{log.ml ?? log.effectiveMl} ml</span>
+                <button type="button" className="tactile grid size-10 shrink-0 place-items-center rounded-full text-slate-500 active:bg-rose-50 active:text-rose-600"
+                  aria-label={`删除 ${log.time || '时间未知'} ${DRINK_META[log.drinkType]?.label || '饮水'} ${log.ml ?? log.effectiveMl} ml`}
+                  onClick={()=>{
+                    playTick(soundEnabled);
+                    setFloatPop(null);
+                    if(logs.length===1)expand(false);
+                    onRemove(log);
+                  }}>
+                  <Trash2 size={14}/>
+                </button>
               </li>)}
             </ol>
           </div>}

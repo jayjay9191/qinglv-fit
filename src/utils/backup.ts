@@ -35,6 +35,7 @@ function restoreIds(entries:{id:string}[],prefix:string) {
   }
 }
 
+const validTime=(time:string)=>typeof time==='string' && /^([01]?\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(time);
 const dateKey = (date: string) => /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0,10)===date;
 export function decodeBackup(raw: string, current: AppSettings, defaults: FitState): FitState {
   const data: FitState = JSON.parse(raw);
@@ -55,9 +56,12 @@ export function decodeBackup(raw: string, current: AppSettings, defaults: FitSta
           (d.brief.kcal===undefined || Number.isInteger(d.brief.kcal) && d.brief.kcal>0 && d.brief.kcal<=9999))) &&
         (d.dietLog===undefined || ['漏记','完整'].includes(d.dietLog)) &&
         (d.journal===undefined || typeof d.journal==='string') && dateKey(key) && d.date === key && Number.isFinite(d.steps) && d.steps>=0 &&
-        Array.isArray(d.waterLogs) && d.waterLogs.every(w => Number.isFinite(w.effectiveMl) && w.effectiveMl>=0) &&
+        Array.isArray(d.waterLogs) && d.waterLogs.every(w => Number.isFinite(w.effectiveMl) && w.effectiveMl>=0 &&
+          (w.ml===undefined || (Number.isFinite(w.ml) && w.ml>0)) &&
+          (w.time===undefined || validTime(w.time)) &&
+          (w.drinkType===undefined || ['water','tea','coffee'].includes(w.drinkType))) &&
         Array.isArray(d.meals) && d.meals.every(m =>
-          (m.fullness===undefined || ['还饿','刚好','有点撑'].includes(m.fullness)) && typeof m.name === 'string' && typeof m.time === 'string' && /^([01]?\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(m.time) && Number.isFinite(m.kcal) && m.kcal>=0 &&
+          (m.fullness===undefined || ['还饿','刚好','有点撑'].includes(m.fullness)) && typeof m.name === 'string' && validTime(m.time) && Number.isFinite(m.kcal) && m.kcal>=0 &&
           Number.isFinite(m.protein) && m.protein>=0 && (m.parts === undefined || (Array.isArray(m.parts) &&
             m.parts.every(p => (p.uncertain===undefined || typeof p.uncertain==='boolean') && typeof p.name === 'string' && p.grams > 0 &&
               [p.grams, p.kcalPer100g, p.proteinPer100g, p.carbPer100g, p.fatPer100g].every(n=>Number.isFinite(n) && n>=0))))) &&

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {answerQuickQuestionLocally,parseOfflinePlanCommand} from '../src/utils/coach.ts';
 import {reviewPlan} from '../src/utils/adaptiveCoach.ts';
 import {pickLunch,makePlan} from '../src/utils/plans.ts';
 import {eatingWindows} from '../src/utils/mealWindows.ts';
@@ -241,4 +242,116 @@ test('a single rebound cannot mask ongoing loss in the weekly median',()=>{
   s.weights.slice(0,7).forEach(w=>w.kg=84.7);
   s.weights[0].kg=87;
   assert.equal(check(s).budgetReview.budget,2250);
+});
+
+test('连续 2 到 14 天明确漏记与空白日都不按低摄入处理',()=>{
+  for(let n=2;n<=14;n++){
+    for(const blank of [true,false]){
+      const s=fixture();
+      for(let i=1;i<=n;i++){
+        if(blank)delete s.days[day(i)];
+        else s.days[day(i)].dietLog='漏记';
+      }
+      const r=check(s);
+      assert.equal(r.patch?.kcalTarget,undefined);
+      assert.equal(r.stats.avgKcal,n>=7?null:2250);
+      assert.equal(r.quality.missingRun,n);
+      assert.match(r.recap.nextStep,/下一餐/);
+      assert.match(answerQuickQuestionLocally('连续漏记怎么办',{review:r}),/不用补偿/);
+    }
+  }
+});
+
+test('聚餐后当日跳重只延后决策，累计两次后续称重再评估',()=>{
+  for(const social of [false,true]){
+    const s=fixture();
+    if(social)s.days[day(1)].brief={label:'外食聚餐'};
+    s.weights.push({date,kg:86.8});
+    const r=check(s);
+    assert.equal(r.recap.delta,0);
+    assert.equal(r.budgetReview.budget,2250);
+    assert.match(r.recap.nextStep,/称 2 次/);
+    assert.match(answerQuickQuestionLocally('聚餐后涨秤',{review:r}),/单次上涨/);
+  }
+  const s=fixture();
+  s.weights[0].kg=86.2;
+  assert.equal(check(s).patch?.kcalTarget,undefined);
+  s.weights.push({date,kg:85});
+  assert.match(check(s).recap.nextStep,/称 1 次/);
+  s.weights[0].kg=85;
+  s.weights[1].kg=86.2;
+  assert.equal(check(s).patch?.kcalTarget,2150);
+});
+
+test('漏称不能代替复测，近期不规则大幅波动不判平台',()=>{
+  const s=fixture();
+  s.weights[2].kg=86;
+  s.weights.splice(0,2);
+  const r=check(s);
+  assert.equal(r.patch?.kcalTarget,undefined);
+  assert.match(r.recap.nextStep,/称 2 次|核对记录/);
+});
+
+test('同样的周均值，单日摄入大幅高低抵消时不下调',()=>{
+  const s=fixture();
+  for(let i=1;i<=14;i++)s.days[day(i)].meals[0].kcal+=(i%2?500:-500);
+  const r=check(s);
+  assert.equal(r.budgetReview.budget,2250);
+  assert.match(r.recap.nextStep,/差异较大/);
+  assert.equal(check(fixture()).patch.kcalTarget,2150);
+});
+
+test('中断 14 到 42 天后首课减量，保留原计划与主动休息',()=>{
+  for(const n of [14,17,28,42]){
+    const s=fixture();
+    for(let i=1;i<=n;i++)s.days[day(i)].workouts=[];
+    const plan=structuredClone(s.activePlan);
+    const r=check(s);
+    assert.equal(r.training.restarting,true);
+    assert.ok(r.training.next.minutes<=10);
+    assert.equal(r.patch?.kcalTarget,undefined);
+    assert.deepEqual(s.activePlan,plan);
+    assert.match(answerQuickQuestionLocally('停练了怎么恢复训练',{review:r}),/轻松练/);
+    s.days[date]={date,workouts:[],meals:[],restToday:true};
+    const rest=check(s);
+    assert.equal(rest.training.week[0].minutes,0);
+    assert.match(answerQuickQuestionLocally('恢复训练',{review:rest,today:s.days[date]}),/先恢复/);
+    s.days[date].workouts=[{minutes:10,modes:['home']}];
+    assert.equal(check(s).training.restarting,false);
+  }
+});
+
+test('描述聚餐、询问预算和否定句均不生成改目标按钮',()=>{
+  const science={recommendedKcal:1900};
+  for(const q of ['聚餐吃了3000千卡，明天怎么调整预算？','每天预算2250合适吗','不要改热量到2300','之前每周3练，现在没练','每周3练够吗？'])
+    assert.equal(parseOfflinePlanCommand(q,science),null,q);
+  assert.equal(parseOfflinePlanCommand('把热量目标改成2200',science).patch.kcalTarget,2200);
+  assert.equal(parseOfflinePlanCommand('把预算从2250调到2100',science).patch.kcalTarget,2100);
+  assert.equal(parseOfflinePlanCommand('预算2100',science).patch.kcalTarget,2100);
+  assert.equal(parseOfflinePlanCommand('每周4练',science).patch.weeklyWorkoutTarget,4);
+});
+
+test('90 天逐日滚动复盘，漏记、聚餐、停练后只在重新满足条件时提供微调',()=>{
+  const s=fixture();
+  const allowed=[];
+  const restart=[];
+  for(let n=0;n<90;n++){
+    const key=day(-n);
+    const d=structuredClone(s.days[day(1)]);
+    d.date=key;
+    if(n<4)d.dietLog='漏记';
+    if(n===16)d.brief={label:'外食聚餐'};
+    d.workouts=(n<19 || n>=38) && [2,5].includes(n%7)?[{minutes:20,modes:['home']}]:[];
+    s.weights.push({date:key,kg:n===17?86.6:85});
+    const r=reviewPlan(s,key,1650,2400,2100);
+    if(r.training.restarting)restart.push(n);
+    if(r.patch?.kcalTarget<2250)allowed.push(n);
+    if(n===17)assert.equal(r.budgetReview.budget,2250);
+    if(n>=35 && n<=37)assert.equal(r.training.restarting,true);
+    s.days[key]=d;
+  }
+  assert.ok(restart.length>0);
+  assert.ok(allowed.length>0);
+  assert.ok(allowed.every(n=>n===0 || n>=45),JSON.stringify(allowed));
+  assert.equal(allowed.at(-1),89);
 });

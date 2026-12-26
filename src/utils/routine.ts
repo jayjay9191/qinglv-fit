@@ -28,6 +28,10 @@ export function routine(state:FitState,date:string,recover:boolean){
     const key=shift(date,-1-i);
     return key>=(activePlan.startedOn??'')?days[key]:undefined;
   });
+  const lastTraining=Object.keys(days).filter(key=>key<date && key>=(activePlan.startedOn??'') &&
+    days[key].workouts.some(w=>w.minutes>0)).sort().at(-1);
+  const restarting=!!lastTraining && lastTraining<=shift(date,-14) && !today?.workouts.length && !today?.strengthDraft;
+  let firstAfterBreak=restarting;
   const done=history.slice(0,index).filter(d=>d?.workouts.length).length;
   const recent=history.flatMap(d=>d?.workouts??[]);
   const durations=recent.map(w=>w.minutes).filter(m=>m>=5).sort((a,b)=>a-b);
@@ -61,6 +65,11 @@ export function routine(state:FitState,date:string,recover:boolean){
       continue;
     }
     const now=offset===0;
+    if(firstAfterBreak){
+      session.minutes=Math.min(10,session.minutes);
+      session.note='两周未见训练记录，先轻量试练，不追补。';
+      firstAfterBreak=false;
+    }
     const limit=Math.min(settings.sessionLimit??35,now && today?.poorSleep?10:Infinity,
       typical && typical<session.minutes-5?Math.max(10,Math.ceil(typical/5)*5):Infinity);
     if(session.minutes>limit){
@@ -100,6 +109,6 @@ export function routine(state:FitState,date:string,recover:boolean){
     .map(mode=>({mode,days:history.filter(d=>d?.workouts.some(w=>w.minutes>0 && w.modes?.includes(mode))).length}))
     .filter(row=>row.days>=3).sort((a,b)=>b.days-a.days)[0];
   const habit=usualMode?'近 8 周有 '+usualMode.days+' 天记录了 '+({home:'居家',gym:'健身房',outdoor:'户外'})[usualMode.mode]+'训练。':'';
-  return {week,done,typical,habit,next,home:allowed(false),gym:allowed(true),
+  return {week,done,restarting,typical,habit,next,home:allowed(false),gym:allowed(true),
     pool:allowed(!!current?.modes.includes('gym')),note:current?.note};
 }

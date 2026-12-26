@@ -76,6 +76,16 @@ export function reviewPlan(state: FitState, date: string, floor: number, theory?
   const medianDelta=delta===null ? null : Math.round(100*(medianWeight(now.kg)-medianWeight(prior.kg)))/100;
   const noisy=delta!==null && medianDelta!==null &&
     (Math.abs(delta-medianDelta)>=0.2-1e-8 || (-delta>speedLimit)!==(-medianDelta>speedLimit));
+  // Keep today's reading out of completed weeks. A recent jump can defer a cut,
+  // but cannot by itself change a weekly average or explain the cause.
+  const readings=[date,...dates].flatMap(key=>weights.get(key)??[]);
+  const spikeIndex=readings.slice(0,2).findIndex((kg,i)=>{
+    const baseline=readings.slice(i+1,i+8);
+    if(baseline.length<3)return false;
+    const center=medianWeight(baseline);
+    return Math.abs(kg-center)>=Math.max(1,center*0.01);
+  });
+  const recentSpike=spikeIndex>=0;
   const fast = !noisy && delta !== null && -delta > speedLimit;
   const rate=delta===null?null:Math.round(1000*delta/mean(prior.kg))/10;
   const held = !!activePlan.reviewedOn && activePlan.reviewedOn <= date && activePlan.reviewedOn > earlier(date, 7);
@@ -113,9 +123,19 @@ export function reviewPlan(state: FitState, date: string, floor: number, theory?
     return state.days[key]?.dietLog==='完整' && !uncertain(meals) && meals.length && meals.reduce((n,m)=>n+m.kcal,0)<floor;
   }).length;
   const recover=lowCount>=2||checkIn?.sore==='全身'||tired>=2 || hungry>=2 || todayFeeling==='疲劳' || todayFeeling==='很饿';
+  let missingRun=0;
+  for(const key of dates){
+    const d=state.days[key];
+    if(key<since || d?.cheatUsed || d?.brief || (d?.dietLog!=='漏记' && recordedMeals(key).length))break;
+    if(!d && !since && !weights.has(key))break;
+    missingRun++;
+  }
   const month = [now,prior,...[14,21].map(offset=>summarize(Array.from({length:7},(_,i)=>earlier(date,i+offset+1))))].reverse();
   const averages=month.map(w=>w.kg.length>=3?mean(w.kg):null);
   const follow=followUp(state,date,averages,boundary);
+  const hasHistory=follow.gap>=0 || dates.some(key=>recordedMeals(key).length || (key>=since && state.days[key]?.dietLog==='漏记'));
+  missingRun=Math.max(missingRun,follow.gap);
+  const missingHint=missingRun>=2 && hasHistory?'连续 '+missingRun+' 天饮食记录不全。从下一餐重新记，不用补猜份量。':'';
   const calibration=Array.from({length:21},(_,i)=>{
     const key=earlier(date,i+5);
     const meals=validMeals(key);
@@ -136,11 +156,13 @@ export function reviewPlan(state: FitState, date: string, floor: number, theory?
     Math.max(...valid)-Math.min(...valid)<=0.4;
   // Product guardrail: compare two fortnights so one level week cannot eclipse slow progress.
   const easing=closeWeeks && (valid[0]+valid[1]-valid[2]-valid[3])>=0.2-1e-8;
-  const flat=closeWeeks && !noisy && !easing;
+  const spikeHold=recentSpike && !easing && !noisy && !fast && !reached && !maintenance;
+  const flat=closeWeeks && !noisy && !easing && !spikeHold;
+  const spikeHint=spikeHold?'近期体重波动较大。先维持预算，再按相近条件称 '+(2-spikeIndex)+' 次。':'';
   const weightCheck=noisy?'个别称重可能影响周均值。先核对记录，下次尽量同一时间称。':
     easing?'后两周均重仍低于前两周，先维持预算。':'';
   const mealCheck=suspect?suspect.slice(5)+' 的餐量还没确认。核对正餐、饮料和零食，记全后再评估。':'';
-  const reviewCheck=weightCheck || mealCheck;
+  const reviewCheck=missingHint || spikeHint || weightCheck || mealCheck;
   const transition=activePlan.maintenanceSince ?? (activePlan.previousReview?.pace && activePlan.previousReview.pace!=='maintain'?activePlan.reviewedOn:undefined);
   const consolidating=maintenance && !!transition &&
     (transition>earlier(date,14) || !mature || !adequate || Math.abs(delta??0)>0.4);
@@ -229,9 +251,9 @@ export function reviewPlan(state: FitState, date: string, floor: number, theory?
   const lowDay=checkIn?.dietLog==='完整' && !checkIn.cheatUsed && !uncertain(validMeals(date)) &&
     checkIn.meals.reduce((sum,m)=>sum+(m.demo||m.isCheat?0:m.kcal),0)<floor;
   const constrained=!!(lowDay || checkIn?.restToday || checkIn?.sore || checkIn?.poorSleep);
-  const pause = uncertain(validMeals(date))?'先核对饮食记录，本轮暂不加量。':lowCount>0?'近期确认摄入偏低，核对记录后再考虑加量。':lowDay?'已确认的全天记录低于参考下限，先核对餐量，暂不加量。':checkIn?.restToday?'已选今天休息，不安排加量。':constrained?'今天有酸痛或睡眠不足反馈，先不加量。':consolidating?'巩固期先维持训练量。':recover?'近期疲劳或饥饿，先恢复。':fast?'周均体重下降较快，先核对饮食。':
+  const pause = missingHint || spikeHint || (uncertain(validMeals(date))?'先核对饮食记录，本轮暂不加量。':lowCount>0?'近期确认摄入偏低，核对记录后再考虑加量。':lowDay?'已确认的全天记录低于参考下限，先核对餐量，暂不加量。':checkIn?.restToday?'已选今天休息，不安排加量。':constrained?'今天有酸痛或睡眠不足反馈，先不加量。':consolidating?'巩固期先维持训练量。':recover?'近期疲劳或饥饿，先恢复。':fast?'周均体重下降较快，先核对饮食。':
     hardToday || hard?'近来有训练吃力的记录，先稳住训练量。':held?'计划调整观察期内先不加量。':
-    !adult?'当前年龄不适用自动进阶。':changes.length || settings.kcalTarget<floor?'先复核当前计划和饮食目标。':'';
+    !adult?'当前年龄不适用自动进阶。':changes.length || settings.kcalTarget<floor?'先复核当前计划和饮食目标。':'');
   const restPlanned=journey.recover || lowDay || !!checkIn?.restToday;
   const scheduled=routine(state,date,restPlanned);
   const {results:strength,increased,caution,declining,restToday}=progression(state,date,pause,scheduled.next?.moves);
@@ -252,7 +274,7 @@ export function reviewPlan(state: FitState, date: string, floor: number, theory?
     journey.step=2;
   }
   const strengthContext=strength.filter(p=>Object.hasOwn(cues,p.name)).map(progressText).join(' ');
-  if (!uncertain(validMeals(date)) && !lowCount && !constrained && !consolidating && !caution && !increased && !strength.some(p=>p.advance) && adult && !held && !recover && !fast && !noisy && !reached && !flat && !changes.length && !hardToday && !hard && easy>=2 &&
+  if (!missingHint && !spikeHold && !uncertain(validMeals(date)) && !lowCount && !constrained && !consolidating && !caution && !increased && !strength.some(p=>p.advance) && adult && !held && !recover && !fast && !noisy && !reached && !flat && !changes.length && !hardToday && !hard && easy>=2 &&
       mature && adequate && weeks.every(w=>w.minutes.length>=settings.weeklyWorkoutTarget)) {
     const index=activePlan.weekSchedule.findIndex(d=>d.minutes>0 && d.minutes+5<=maxMinutes && median>=d.minutes && !d.isRefeed);
     if(index>=0) {
@@ -266,8 +288,8 @@ export function reviewPlan(state: FitState, date: string, floor: number, theory?
   if (tired >= 2) notes.push('近 7 天有 ' + tired + ' 天疲劳，先安排恢复，不追加训练。');
   if (hungry >= 2) notes.push('近 7 天有 ' + hungry + ' 天很饿，复查餐次和实际份量，暂不下调预算。');
   if (held) notes.unshift('上次调整于 ' + activePlan.reviewedOn + '，满 7 天再评估。');
-  if (!typical.length) notes.push('还没有训练记录，完成后再打卡。');
-  else if (under && !journey.recover && !declining && !fast && !patch.weekSchedule && !held) notes.push('训练记录少于目标，先按原计划完成可行的场次。');
+  if (!typical.length && !scheduled.restarting) notes.push('还没有训练记录，完成后再打卡。');
+  else if (under && !scheduled.restarting && !journey.recover && !declining && !fast && !patch.weekSchedule && !held) notes.push('训练记录少于目标，先按原计划完成可行的场次。');
   if (activePlan.reviewedOn && !held && activePlan.reviewedOn <= earlier(date, 7) &&
       activePlan.reviewedOn >= earlier(date, 13)) {
     const anchor = activePlan.reviewedOn;
@@ -359,7 +381,7 @@ export function reviewPlan(state: FitState, date: string, floor: number, theory?
   const maintained=comparable.filter(({samples:[a,b]})=>a.total>=b.total).length;
   const performance=comparable.length?'同重量同组数，'+maintained+'/'+comparable.length+' 个动作总次数持平或增加。':'还没有两次同重量同组数的动作可比。';
   const waistText=waistDelta!==null?'腰围 '+reference!.waist+' → '+latest.waist+' cm。':latest?'最近腰围 '+latest.waist+' cm，隔至少 7 天再比较。':'腰围选填，间隔至少 7 天比较。';
-  const quality={auditDay,verifiedWeek,waistText,performance,waistDelta,confirmed,partial:dates.filter(k=>state.days[k]?.dietLog==='漏记').length};
+  const quality={missingRun:missingHint?missingRun:0,auditDay,verifiedWeek,waistText,performance,waistDelta,confirmed,partial:dates.filter(k=>state.days[k]?.dietLog==='漏记').length};
   if(!checkIn?.restToday && !journey.recover && !localRecovery && !fast && !consolidating && !reached && !maintenance && !declining && !hardToday){
     if(checkIn?.poorSleep)journey.focus='昨晚没睡好，今天可以休息或缩短训练，不加量。';
     else if(checkIn?.sore)journey.focus='今天避开'+checkIn.sore+'，不适就停下，不用补练。';
@@ -375,16 +397,19 @@ export function reviewPlan(state: FitState, date: string, floor: number, theory?
   const stableTraining=weeks.every(w=>w.minutes.length>=settings.weeklyWorkoutTarget);
   const checked=verifiedWeek>=5 && dates.slice(7).filter(verified).length>=5;
   // Only the days that qualify as confirmed may establish budget adherence.
-  const nearTarget=[dates.slice(0,7),dates.slice(7)].every(keys=>{
+  const adherence=[dates.slice(0,7),dates.slice(7)].map(keys=>{
     const totals=keys.filter(verified).map(key=>validMeals(key).reduce((n,m)=>n+m.kcal,0));
-    return totals.length>0 && Math.abs(mean(totals)-settings.kcalTarget)<=100;
+    return totals.map(kcal=>kcal-settings.kcalTarget);
   });
+  const nearTarget=adherence.every(diffs=>diffs.length && Math.abs(mean(diffs))<=100);
+  const uneven=checked && nearTarget && adherence.some(diffs=>mean(diffs.map(Math.abs))>200);
+  const intakeHint=flat && uneven && !maintenance && !reached?'周平均接近预算，但每天差异较大。先核对份量，暂不下调。':'';
   const observed=(!activePlan.reviewedOn || activePlan.reviewedOn<=earlier(date,28)) &&
     (!activePlan.updatedAt || activePlan.updatedAt.slice(0,10)<=earlier(date,28));
   const canReview=flat && (medianDelta??0)>=0 && !suspect && adult && settings.profileMode==='guided' && !maintenance && !reached && !fast &&
     !journey.recover && !hardToday && !hard && !recentStress && !lowCount && !constrained &&
     !caution && !declining && !increased && !strength.some(p=>p.advance) && !changes.length &&
-    !held && observed && stableTraining && checked && nearTarget && confirmedEstimate &&
+    !held && observed && stableTraining && checked && nearTarget && !uneven && confirmedEstimate &&
     weeks.every(w=>mean(w.kg)>boundary) && !lastWeek.some(d=>d?.cheatUsed) &&
     !unchecked && !follow.lessWalking && !follow.holdCut && !checkIn?.brief &&
     !uncertain(validMeals(date)) && checkIn?.dietLog!=='漏记' && !checkIn?.cheatUsed && !checkIn?.strengthDraft &&
@@ -402,10 +427,10 @@ export function reviewPlan(state: FitState, date: string, floor: number, theory?
     }
   }
   const budget=patch.kcalTarget??settings.kcalTarget;
-  const decision=budget<settings.kcalTarget?'可选微调':budget>settings.kcalTarget?'建议提高':lowCount||fast||noisy||suspect?'先核对':held?'观察中':'暂维持';
+  const decision=budget<settings.kcalTarget?'可选微调':budget>settings.kcalTarget?'建议提高':lowCount||fast||noisy||suspect||spikeHold||missingHint||intakeHint?'先核对':held?'观察中':'暂维持';
   const reason=patch.kcalTarget?notes[0]:maintenance?'维持期不继续压低预算。':fast?'下降较快，先核对餐量和体重。':lowCount?'有全天记录低于参考下限，先核对是否漏记。':
     journey.recover || declining || recentStress || follow.holdCut?'先恢复，暂不减少餐量。':
-    reviewCheck?reviewCheck:follow.satisfaction || follow.audit?follow.satisfaction||follow.audit:unchecked?'近两周有缺餐、漏记或份量待核对，先不下调。':!checked?'两周各需 5 天确认多餐且达到参考下限，才考虑下调。':
+    (intakeHint || reviewCheck)?intakeHint || reviewCheck:follow.satisfaction || follow.audit?follow.satisfaction||follow.audit:unchecked?'近两周有缺餐、漏记或份量待核对，先不下调。':!checked?'两周各需 5 天确认多餐且达到参考下限，才考虑下调。':
     !flat?'没有连续四周持平的证据。':!confirmedEstimate?'校准数据还不够。':
     !observed?'距上次改计划未满 28 天。':!stableTraining?'先稳定训练频率。':
     !nearTarget?'近两周记录和预算有差异，先核对实际份量。':'先观察腰围、力量和恢复，不继续压低预算。';
@@ -429,14 +454,15 @@ export function reviewPlan(state: FitState, date: string, floor: number, theory?
     center:hungerHours.filter(h=>h===start+1).length,
   })).sort((a,b)=>b.count-a.count || b.center-a.center)[0];
   const hunger=window.count>=3?{...window,text:'近 28 天有 '+window.count+' 天在 '+window.start+'–'+(window.start+3)+' 点反馈很饿。'}:undefined;
-  const summary=delta===null?'两周称重还不够，暂不判断趋势。':
+  const summary=spikeHold && delta!==null?'截至昨天，周均重变化 '+weightText+'。单次称重不决定预算。':delta===null?'两周称重还不够，暂不判断趋势。':
     '周均重'+(delta===0?'持平':delta<0?'下降 '+Math.abs(delta)+' kg':'上升 '+delta+' kg')+'，'+
     (!adequate?'饮食记录有限。':fast?'先核对下降速度。':maintenance?'继续观察维持情况。':'单周变化不能判断体脂。');
   const next=training.next;
   const firstClass=next && training.done+Number(!!checkIn?.workouts.length)<settings.weeklyWorkoutTarget?
     next.day+'预留 '+next.minutes+' 分钟，'+(next.minutes>10?'忙就练 10 分钟。':'按状态完成。'):'下周先安排一节能完成的课，不追补。';
   const canGuide=adult && !constrained && !journey.recover && !fast && !hardToday && !held && !declining && !changes.length && !localRecovery;
-  const barrier=canGuide?(follow.maintainHint || follow.satisfaction || (!maintenance && !reached && reviewCheck) || (!maintenance && !reached && (flat || (delta!==null && delta>=0))?
+  const restartHint=training.restarting?'至少两周没有训练记录。下次先轻松练 '+Math.min(10,next?.minutes??10)+' 分钟，不追补。':'';
+  const barrier=canGuide?(follow.maintainHint || follow.satisfaction || missingHint || restartHint || (!maintenance && !reached && (reviewCheck || intakeHint)) || (!maintenance && !reached && (flat || (delta!==null && delta>=0))?
     (waistDelta!==null && waistDelta<0?'腰围记录下降，先保留当前预算。下周按相同条件复测腰围。':follow.audit||
       (flat && checked?'这周选两顿常吃的饭，核对饭量、酱汁和烹调油。复盘时再比较周均重。':'先核对本周是否漏记零食、饮料和聚餐。')):'')):'';
   const nextStep=barrier || (held && !journey.recover && !constrained && !fast && !hardToday && !declining?

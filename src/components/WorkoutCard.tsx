@@ -393,8 +393,8 @@ export function WorkoutCard({ date, plan, trainingOptions, sore, poorSleep, reco
                   <button
                     type="button"
                     onClick={() => onRemoveWorkout(w.id)}
-                    aria-label="删除运动"
-                    className="text-[#9CA3AF] hover:text-[#EF4444]"
+                    aria-label={'删除运动 '+w.tags.join(' ')+' '+w.minutes+' 分钟'}
+                    className="tactile -mx-2 grid size-10 place-items-center rounded-full text-slate-500 active:bg-rose-50 active:text-rose-600"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>

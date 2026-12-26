@@ -173,6 +173,14 @@ export function evaluateStrictCoach(input: CoachInput): CoachSnapshot {
 export function answerQuickQuestionLocally(question: string, input: CoachInput): string {
   const { summary, settings, review } = input;
   if (/疼|痛|受伤/.test(question)) return '先停止引发疼痛的动作，不加量。请让医生或康复专业人员评估后再恢复。';
+  if (/漏记|忘记记|忘了记|没记全/.test(question) && review.quality?.missingRun)
+    return '截至昨天，连续 '+review.quality.missingRun+' 天记录不全。能确认的可以补记，记不清就标「有漏记」。从下一餐继续，不用补偿。';
+  if (/停练|复训|恢复训练|训练中断|没练|重新练/.test(question) && review.training?.restarting)
+    return review.journey.recover || input.today?.restToday || input.today?.sore || input.today?.poorSleep
+      ? '今天先恢复，不补课。状态恢复后从轻量活动开始。'
+      : '近期没有训练记录。下一次先轻松练 '+Math.min(10,review.training.next?.minutes??10)+' 分钟，记录感受，不追补。';
+  if (/聚餐|涨秤|突然重|突然胖/.test(question) && /体重|秤|胖|重/.test(question))
+    return '单次上涨不能判断脂肪变化。先照常进餐，不补偿。'+review.recap.summary+review.recap.nextStep;
   if (/平台|不掉秤|不下降|反弹/.test(question))return review.recap.summary+review.recap.nextStep+(review.recap.nextStep===review.budgetReview.reason?'':' '+review.budgetReview.reason);
   if (/周复盘|这周怎么样|下周怎么|本周总结/.test(question)){
     return review.recap.summary+review.recap.nextStep+' 下次复盘 '+review.journey.nextCheck+'。'+review.changes.join('。');
@@ -275,6 +283,8 @@ export function parseOfflinePlanCommand(
   text: string,
   science: ScienceProfile
 ): { reply: string; patch: PlanPatch } | null {
+  // Reports and questions contain numbers too. Never turn them into target changes.
+  if (/怎么|如何|应该|是否|能否|要不要|可不可以|合适吗|建议|[?？]|吗[。！! ]*$|(?:别|不要|不想|不用|不需要|不)(?:再|帮我)?(?:改|调|设|切换|换成)/.test(text)) return null;
   if (/切换|改成|换成/.test(text)) {
     const scene = /在家|放假/.test(text) ? 'home' : /在校|学校/.test(text) ? 'campus'
       : /健身房/.test(text) ? 'gym' : /出差|外出/.test(text) ? 'travel' : /忙碌/.test(text) ? 'busy' : undefined;
@@ -285,7 +295,7 @@ export function parseOfflinePlanCommand(
   const patch: PlanPatch = {};
   const changes: string[] = [];
 
-  const kcalM = text.match(/(?:热量|卡路里|预算|吃)[^\d]{0,4}(\d{3,4})/);
+  const kcalM = text.match(/(?:热量|卡路里|预算)(?:目标)?\s*(?:从)?\d{3,4}\s*(?:千卡|kcal)?\s*(?:改|调整?|设)(?:为|成|到)?\s*(\d{3,4})(?!\d)/i) ?? text.match(/(?:热量|卡路里|预算|每日吃|每天吃)\s*(?:目标|预算)?\s*(?:改|调|设|调整|设置)?(?:为|成|到)?\s*(\d{3,4})(?!\d)/);
   if (kcalM) {
     const raw = parseInt(kcalM[1], 10);
     const safe = Math.max(science.recommendedKcal, raw);
@@ -318,7 +328,7 @@ export function parseOfflinePlanCommand(
     changes.push(`进食窗 ${patch.eatStartHour}:00–${patch.eatEndHour}:00`);
   }
 
-  if (changes.length > 0 && /改|设|调|目标|每周|预算/.test(text)) {
+  if (changes.length > 0 && (/改|设|调|目标/.test(text) || /^(?:每周\s*\d\s*练|预算\s*\d{3,4})/.test(text.trim()))) {
     return {
       reply: `收到，已按你的要求准备好计划修改：${changes.join('、')}。点击下方按钮立刻生效！`,
       patch,

@@ -1,6 +1,6 @@
 import { createTrial } from '../utils/trial';
 import { undoWorkoutSave } from '../utils/strength';
-import { mealSnapshot, undoMeal } from '../utils/diary';
+import { mealSnapshot, restoreRow, undoMeal } from '../utils/diary';
 import {flexStatus} from '../utils/flexMeal';
 import {eatingWindows,intakeText} from '../utils/mealWindows';
 import { makePlan, menu, schedule, matches, scenes } from '../utils/plans';
@@ -150,7 +150,7 @@ export function emptyDay(date: string): DayRecord {
 export function useFitStore(trial=false) {
   // Pair the one visible toast with its inverse in the same React update.
   // Only state is persisted. A second edit snapshots the result of the first.
-  type Change = {kind:'meal'|'workout'; id:string};
+  type Change = {kind:'meal'|'workout'|'water'|'removeWorkout'; id:string};
   type Undo = Change & {date:string; restore:(day:DayRecord)=>DayRecord};
   const [{state},commit]=useState<{state:FitState;undo?:Undo}>(()=>({state:trial?createTrial(createInitialState(),getLocalDateStr()):loadState()}));
   const setState=useCallback((action:FitState|((prev:FitState)=>FitState))=>{
@@ -251,7 +251,11 @@ export function useFitStore(trial=false) {
         if(!change)return {...prev,state};
         const {id,kind}=change;
         const draft=kind==='workout' && !next.strengthDraft ? cur.strengthDraft : undefined;
-        const restore=(day:DayRecord)=>mealChange ? undoMeal(day,mealChange) : undoWorkoutSave(day,id,draft);
+        const restore=(day:DayRecord)=>{
+          if(kind==='water')return {...day,waterLogs:restoreRow(cur.waterLogs,day.waterLogs,id)};
+          if(kind==='removeWorkout')return {...day,workouts:restoreRow(cur.workouts,day.workouts,id)};
+          return mealChange ? undoMeal(day,mealChange) : undoWorkoutSave(day,id,draft);
+        };
         return {state,undo:{kind,id,date,restore}};
       });
     },[selectedDate]
@@ -300,6 +304,10 @@ export function useFitStore(trial=false) {
     [updateDay]
   );
 
+  const removeWater=(id:string)=>updateDay(day=>day.waterLogs.some(w=>w.id===id)
+    ? {...day,waterLogs:day.waterLogs.filter(w=>w.id!==id)} : day,
+    selectedDate,false,{kind:'water',id});
+
   const undoLastWater = useCallback(() => {
     updateDay((day) => ({
       ...day,
@@ -346,25 +354,9 @@ export function useFitStore(trial=false) {
     [updateDay,selectedDate]
   );
 
-  const restoreWorkout = useCallback(
-    (entry: WorkoutEntry) => {
-      updateDay((day) => ({
-        ...day,
-        workouts: [entry, ...day.workouts.filter((w) => w.id !== entry.id)],
-      }));
-    },
-    [updateDay]
-  );
-
-  const removeWorkout = useCallback(
-    (id: string) => {
-      updateDay((day) => ({
-        ...day,
-        workouts: day.workouts.filter((w) => w.id !== id),
-      }));
-    },
-    [updateDay]
-  );
+  const removeWorkout=(id:string)=>updateDay(day=>day.workouts.some(w=>w.id===id)
+    ? {...day,workouts:day.workouts.filter(w=>w.id!==id)} : day,
+    selectedDate,false,{kind:'removeWorkout',id});
 
   const activateCheatMeal = useCallback(
     (label = '本周 弹性餐') => {
@@ -711,10 +703,10 @@ export function useFitStore(trial=false) {
     undoMealChange:(id:string)=>rollback('meal',id),
     removeMeal,
     addWater,
-    undoLastWater,
+    undoLastWater, removeWater, restoreWater:(id:string)=>rollback('water',id),
     setSteps,
     addWorkout,
-    restoreWorkout,
+    restoreWorkout:(id:string)=>rollback('removeWorkout',id),
     undoWorkout:(id:string)=>rollback('workout',id),
     removeWorkout,
     activateCheatMeal,

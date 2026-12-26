@@ -15,8 +15,10 @@ export function undoMeal(day:DayRecord, before:ReturnType<typeof mealSnapshot>):
   const current=day.meals.find(m=>m.id===id);
   const meals=day.meals.filter(m=>m.id!==id);
   if(entry) meals.splice(index,0,current && current.fullness!==entry.fullness ? {...entry,fullness:current.fullness} : entry);
-  const restore=!day.dietLog && !day.brief && !day.cheatUsed && before.dietLog==='完整';
-  return {...day,meals,dietLog:restore?'完整':day.dietLog};
+  // A confirmation made after editing applies only to the edited portions.
+  if(entry?.demo || current?.demo || day.dietLog==='漏记')return {...day,meals};
+  const confirmed=!day.brief && !day.cheatUsed && before.dietLog==='完整';
+  return {...day,meals,dietLog:confirmed?'完整':undefined};
 }
 
 export function portionBase(name: string) {
@@ -45,4 +47,15 @@ export function customNutrition(grams: string, kcal: string, protein: string) {
   if (!protein.trim()) return '请填写蛋白质，确实没有可填 0';
   if (!Number.isFinite(p) || p < 0 || p > g) return '蛋白质克数应在 0 和总重量之间';
   return { grams: g, kcal: Math.round(k), protein: Math.round(p * 10) / 10 };
+}
+
+// Newest first. Anchor the restored row to the next older surviving record.
+export function restoreRow<T extends {id:string}>(before:T[], current:T[], id:string) {
+  const index=before.findIndex(row=>row.id===id);
+  if(index<0 || current.some(row=>row.id===id))return current;
+  const older=new Set(before.slice(index+1).map(row=>row.id));
+  const next=current.findIndex(row=>older.has(row.id));
+  const rows=current.slice();
+  rows.splice(next<0 ? rows.length : next,0,before[index]);
+  return rows;
 }
