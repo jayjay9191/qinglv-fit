@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {analyzeMealPhoto,analyzeMealText} from '../src/utils/visionMeal.ts';
+import {analyzeMealPhoto,analyzeMealText,BAILIAN_VISION} from '../src/utils/visionMeal.ts';
 import {eatenGrams,mealTotals,weighedMeal,fitNetWeight,ingredientReview} from '../src/utils/mealEstimate.ts';
 import {mealMemory} from '../src/utils/mealMemory.ts';
 
@@ -132,4 +132,24 @@ test('扣掉剩饭仅改变对应一项，未确认的餐食仍不进入份量�
   assert.equal(mealTotals(adjusted).totalGrams,270);
   assert.equal(mealMemory([{parts:adjusted}]).recent.length,0);
   assert.equal(items[0].grams,200);
+});
+
+test('独立识餐不需要档案，沿用百炼图片接口，拒绝重定向并传递取消信号',async t=>{
+  const controller=new AbortController();
+  const fetchMock=t.mock.method(globalThis,'fetch',async(url,req)=>{
+    assert.equal(url,'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions');
+    assert.equal(req.redirect,'error');
+    assert.equal(req.signal,controller.signal);
+    const body=JSON.parse(req.body);
+    assert.equal(body.model,BAILIAN_VISION.model);
+    assert.equal(body.messages.length,1);
+    assert.equal(body.messages[0].content[1].type,'image_url');
+    return Response.json({choices:[{message:{content:JSON.stringify({items:[rice]})}}]});
+  });
+  await assert.rejects(analyzeMealPhoto('test-image',{}),/NO_API_KEY/);
+  assert.equal(fetchMock.mock.callCount(),0);
+  const r=await analyzeMealPhoto('test-image',{visionApiKey:'unit-test',visionBaseUrl:BAILIAN_VISION.baseUrl,
+    visionModel:BAILIAN_VISION.model,mealSource:'family'},controller.signal);
+  assert.equal(r.source,'vision-api');
+  assert.equal(fetchMock.mock.callCount(),1);
 });

@@ -1,3 +1,4 @@
+import { AiTestButton } from './AiTest';
 import { useRef, useState } from 'react';
 import { Leaf, ChevronRight, ArrowLeft, House, GraduationCap, Dumbbell, BriefcaseBusiness, Clock3, ShieldCheck } from 'lucide-react';
 import type { AppSettings } from '../types';
@@ -57,10 +58,10 @@ function Backup({store}:{store:Store}) {
   </div>;
 }
 function PreviewButton({preview}:{preview:()=>void}){
-  return <button type="button" onClick={preview} className="apple-btn-tinted flex w-full items-center justify-between rounded-2xl px-4 py-3 text-left">
-    <span><b className="text-sm">免填写体验</b><span className="mt-0.5 block text-xs">用示例数据试用，不影响已有记录</span></span>
+  return <div className="flex items-stretch gap-2"><button type="button" onClick={preview} className="apple-btn-tinted flex min-w-0 flex-1 items-center justify-between rounded-2xl px-3 py-3 text-left">
+    <span><b className="text-sm">免填写体验</b><span className="mt-0.5 block text-xs">仅用示例，不影响已有记录</span></span>
     <ChevronRight size={18}/>
-  </button>;
+  </button><AiTestButton wide/></div>;
 }
 
 export function Journal({store,edit,preview}:{store:Store;edit:()=>void;preview:()=>void}) {

@@ -17,12 +17,14 @@ export interface VisionMealResult {
   source: 'local' | 'vision-api' | 'demo' | 'history';
 }
 
+export const BAILIAN_VISION = {
+  label: '通义千问 VL（推荐）',
+  baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+  model: 'qwen-vl-plus',
+};
+
 export const VISION_PRESETS = [
-  {
-    label: '通义千问 VL（推荐）',
-    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    model: 'qwen-vl-plus',
-  },
+  BAILIAN_VISION,
   {
     label: '硅基流动 Qwen2.5-VL',
     baseUrl: 'https://api.siliconflow.cn/v1',
@@ -114,7 +116,8 @@ export function getDemoVisionResult(): VisionMealResult {
   };
 }
 
-function mealRules(settings:AppSettings){
+type PhotoSettings=Pick<AppSettings,'aiApiKey'|'visionApiKey'|'visionBaseUrl'|'aiBaseUrl'|'visionModel'|'mealSource'>;
+function mealRules(settings:PhotoSettings){
   const scene=settings.mealSource==='family'?'家常饭，区分整盘和个人吃的量，不默认均分。':
     settings.mealSource==='delivery'?'外卖，核对酱包、饮料、剩余汤汁和包装净含量。':'食堂，按格区分主食和菜，鸡腿排骨扣除骨头。';
   return `常用场景仅供参考，实际输入优先：${scene}
@@ -126,7 +129,8 @@ function mealRules(settings:AppSettings){
 
 export async function analyzeMealPhoto(
   imageDataUrl: string,
-  settings: AppSettings
+  settings: PhotoSettings,
+  signal?:AbortSignal
 ): Promise<VisionMealResult> {
   const prompt = `${mealRules(settings)}
 你是食物记录助手。区分生熟、烹饪方式、去皮与否，食物名称不要含份量。熟白米饭统一叫“熟米饭”。
@@ -149,7 +153,7 @@ export async function analyzeMealPhoto(
   ]
 }`;
 
-  const res=await photoRequest(imageDataUrl,settings,prompt);
+  const res=await photoRequest(imageDataUrl,settings,prompt,signal);
   return parseMealResponse(await res.json(), '拍照识餐');
 }
 
@@ -263,7 +267,7 @@ function parseMealResponse(data: { choices?: { message?: { content?: string } }[
   };
 }
 
-async function photoRequest(imageDataUrl:string,settings:AppSettings,prompt:string){
+async function photoRequest(imageDataUrl:string,settings:PhotoSettings,prompt:string,signal?:AbortSignal){
   const apiKey = (settings.aiApiKey || settings.visionApiKey || '').trim();
   const baseUrl = (
     settings.visionBaseUrl ||
@@ -278,7 +282,8 @@ async function photoRequest(imageDataUrl:string,settings:AppSettings,prompt:stri
 
   const res = await fetch(`${baseUrl}/chat/completions`, {
     method: 'POST',
-    signal: AbortSignal.timeout?.(45000),
+    signal:signal ?? AbortSignal.timeout?.(45000),
+    redirect:'error',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey}`,

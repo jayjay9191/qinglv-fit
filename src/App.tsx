@@ -1,3 +1,4 @@
+import { AiTestButton, AiTestPage } from './components/AiTest';
 import { TrialMode } from './trialMode';
 import { BottomSheet } from './components/BottomSheet';
 import { MealEditForm } from './components/MealEditForm';
@@ -69,6 +70,7 @@ export default function App() {
     setEntry(next);
     window.scrollTo(0,0);
   }
+  if(new URLSearchParams(location.search).get('ai')==='1')return <AiTestPage/>;
   const trial=entry==='trial';
   return <TrialMode.Provider value={trial}>
     <FitApp key={entry} trial={trial} setup={entry==='setup'} enter={enter}/>
@@ -305,9 +307,10 @@ function FitApp({trial,setup,enter}:{trial:boolean;setup:boolean;enter:(mode:Ent
       <div className="mx-auto min-h-dvh w-full max-w-[430px] px-4 pt-safe pb-nav-safe">
         {trial && <aside aria-label="体验模式" className="fit-arrive mb-2 flex items-center gap-1 rounded-2xl bg-emerald-50 px-2 text-xs text-emerald-900">
           <div className="mr-auto py-1.5 pl-1">
-            <strong>体验模式 · 示例数据</strong>
-            <p className="mt-0.5 text-[11px]">刷新或退出即重置</p>
+            <strong>体验模式<span className="max-[355px]:hidden"> · 示例数据</span></strong>
+            <p className="mt-0.5 text-[11px]">示例不保存</p>
           </div>
+          <AiTestButton/>
           <button className="shrink-0 rounded-full px-2" onClick={()=>enter('normal')}>退出</button>
           <button className="apple-btn-tinted shrink-0 rounded-full px-3 font-semibold" onClick={()=>enter('setup')}>正式使用</button>
         </aside>}
