@@ -90,3 +90,10 @@ export function ingredientReview(items:RecognizedFoodItem[]){
     /排骨|鸡腿|带骨|鸡翅/.test(names)?'按去骨后吃下的净重记录，留意鸡皮和酱汁。':'';
   return {oil,sugar,hint};
 }
+
+// Leftovers are relative to the current serving, never the original photo estimate.
+export function eatenGrams(served:number,left:string){
+  if(!/^\d{1,4}$/.test(left) || !Number.isInteger(served) || served<=0)return;
+  const grams=served-Number(left);
+  return grams>=0 ? grams : undefined;
+}

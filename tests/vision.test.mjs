@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {analyzeMealPhoto,analyzeMealText} from '../src/utils/visionMeal.ts';
-import {mealTotals,weighedMeal,fitNetWeight,ingredientReview} from '../src/utils/mealEstimate.ts';
+import {eatenGrams,mealTotals,weighedMeal,fitNetWeight,ingredientReview} from '../src/utils/mealEstimate.ts';
 import {mealMemory} from '../src/utils/mealMemory.ts';
 
 function food(name,grams,kcalPer100g,proteinPer100g,carbPer100g,fatPer100g){
@@ -114,4 +114,22 @@ test('油糖与酱汁 · 只提示不自动加量，已有独立记录不再补'
   assert.equal(review('橄榄油（凉拌）').oil,true);
   assert.equal(review('补记烹调油','补记白糖').sugar,true);
   assert.equal(review('补记烹调油','补记白糖').oil,true);
+});
+
+test('剩余重量按当前份量扣除，未输入与全部剩下不能混淆',()=>{
+  assert.equal(eatenGrams(160,'45'),115);
+  assert.equal(eatenGrams(80,'45'),35);
+  assert.equal(eatenGrams(160,'0'),160);
+  assert.equal(eatenGrams(160,'160'),0);
+  for(const bad of ['', ' ', '-2','23.5','161','1e2','12克'])assert.equal(eatenGrams(160,bad),undefined);
+});
+
+test('扣掉剩饭仅改变对应一项，未确认的餐食仍不进入份量记忆',()=>{
+  const items=[{...rice,kcalPer100g:116,id:'r',included:true,uncertain:true},
+    {...chicken,id:'c',included:true,uncertain:false}];
+  const adjusted=items.map(i=>i.id==='r'?{...i,grams:eatenGrams(i.grams,'50'),corrected:true}:i);
+  assert.equal(mealTotals(adjusted).kcal,366);
+  assert.equal(mealTotals(adjusted).totalGrams,270);
+  assert.equal(mealMemory([{parts:adjusted}]).recent.length,0);
+  assert.equal(items[0].grams,200);
 });
