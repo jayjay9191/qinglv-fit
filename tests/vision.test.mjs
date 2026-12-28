@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {analyzeMealPhoto,analyzeMealText} from '../src/utils/visionMeal.ts';
-import {mealTotals,weighedMeal} from '../src/utils/mealEstimate.ts';
+import {mealTotals,weighedMeal,fitNetWeight,ingredientReview} from '../src/utils/mealEstimate.ts';
 import {mealMemory} from '../src/utils/mealMemory.ts';
 
 function food(name,grams,kcalPer100g,proteinPer100g,carbPer100g,fatPer100g){
@@ -77,4 +77,41 @@ test('30至600克逐克核算，按可食重量折算熟饭、面条、鸡蛋',(
     const {items}=weighedMeal('熟米饭'+g+'g、熟面条'+g+'g、煮鸡蛋'+g+'g');
     assert.equal(mealTotals(items).kcal,Math.round(366*g/100),String(g));
   }
+});
+
+test('称重校准 · 确认的培根与单列油不变，排除项不占重量',()=>{
+  const rows=[['蛋白',100,52,true],['烤红薯',85,110,true],['培根',8,450,false],['食用油',5,900,false],['未吃',60,120,true]]
+    .map(([name,grams,k,uncertain],i)=>({...food(name,grams,k,0,0,0),id:String(i),uncertain,included:i<4}));
+  const before=structuredClone(rows);
+  for(let target=40;target<=1000;target++){
+    const next=fitNetWeight(rows,target);
+    assert.equal(mealTotals(next).totalGrams,target);
+    assert.deepEqual(next.slice(2),rows.slice(2));
+    assert.ok(next.slice(0,2).every(row=>row.uncertain && Number.isInteger(row.grams)));
+  }
+  for(const n of [0,-1,14,1.5,10000,NaN])assert.equal(fitNetWeight(rows,n),undefined);
+  assert.deepEqual(rows,before);
+  assert.equal(fitNetWeight(rows.map(i=>({...i,uncertain:false})),100),undefined);
+});
+test('已知净重不证明配料比例，先核对高能量密度小份食物',()=>{
+  const rows=[['蛋白',100,52],['烤红薯',85,110],['培根',25,450]]
+    .map(([name,grams,k],i)=>({...food(name,grams,k,0,0,0),id:String(i),included:true,uncertain:true}));
+  const next=fitNetWeight(rows,193);
+  assert.equal(mealTotals(next).kcal,237);
+  assert.match(ingredientReview(next).hint,/培根.*45 kcal/);
+  next[2].grams=8;
+  next[2].uncertain=false;
+  const adjusted=fitNetWeight(next,193);
+  assert.equal(mealTotals(adjusted).kcal,182);
+  assert.equal(ingredientReview(adjusted).hint,'');
+});
+test('油糖与酱汁 · 只提示不自动加量，已有独立记录不再补',()=>{
+  const review=(...names)=>ingredientReview(names.map(name=>({name,included:true})));
+  assert.match(review('甜辣炸鸡').hint,/裹粉和酱汁/);
+  assert.match(review('蔬菜沙拉').hint,/拌酱/);
+  assert.match(review('番茄炒蛋').hint,/油和糖/);
+  assert.equal(review('蚝油','酱油','无糖茶').oil,false);
+  assert.equal(review('橄榄油（凉拌）').oil,true);
+  assert.equal(review('补记烹调油','补记白糖').sugar,true);
+  assert.equal(review('补记烹调油','补记白糖').oil,true);
 });

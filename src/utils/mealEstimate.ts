@@ -35,7 +35,8 @@ export function checkEstimate(row:RecognizedFoodItem,seen:Set<string>){
   // Consistency screen, not a substitute for label energy (fiber, polyols, etc.).
   if(p+c+f>103 || k>910 || (k===0 && macro>5) || (!macro && k>50 && !/酒/.test(row.name)) || (macro>0 && Math.abs(macro-k)>Math.max(65,macro*0.6)))
     throw new Error(row.name+' 的热量与营养数据矛盾，请核对每 100 克数据或手动记录');
-  const key=row.name.normalize('NFKC').replace(/\s/g,'')+'|'+row.grams;
+  const canonical=row.name.normalize('NFKC').replace(/\s/g,'');
+  const key=(/^(白糖|白砂糖|蔗糖)$/.test(canonical)?'白糖':canonical)+'|'+row.grams;
   row.duplicate=seen.has(key);
   seen.add(key);
   row.included=!row.duplicate;
@@ -55,4 +56,37 @@ export function mealTotals(items:RecognizedFoodItem[]){
   // Per-100g values are summed before rounding the serving total.
   const grams=(value:number)=>Math.round(value/10+1e-9)/10;
   return {kcal:Math.round(kcal/100+1e-9),protein:grams(protein),carb:grams(carb),fat:grams(fat),totalGrams};
+}
+
+// Scale only unverified parts. Confirmed portions and separately logged extras stay fixed.
+export function fitNetWeight(items:RecognizedFoodItem[], target:number){
+  const pending=items.filter(i=>i.included && i.uncertain);
+  const fixed=items.reduce((n,i)=>n+(i.included && !i.uncertain?i.grams:0),0);
+  const available=target-fixed;
+  if(!Number.isInteger(target)||target>9999||available<pending.length||!pending.length||pending.some(i=>i.grams<=0))return;
+  const weight=pending.reduce((n,i)=>n+i.grams,0);
+  const shares=pending.map(i=>{
+    const raw=available*i.grams/weight;
+    return {id:i.id,grams:Math.floor(raw),rest:raw-Math.floor(raw)};
+  });
+  const remainder=available-shares.reduce((n,i)=>n+i.grams,0);
+  shares.sort((a,b)=>b.rest-a.rest).slice(0,remainder).forEach(i=>i.grams++);
+  if(shares.some(i=>!i.grams))return;
+  const byId=new Map(shares.map(i=>[i.id,i.grams]));
+  return items.map(i=>byId.has(i.id)?{...i,grams:byId.get(i.id)!}:i);
+}
+
+export function ingredientReview(items:RecognizedFoodItem[]){
+  const active=items.filter(i=>i.included);
+  const names=active.map(i=>i.name).join(' ');
+  const oil=active.some(i=>/^(补记)?(食用|烹调|植物|橄榄|菜籽|花生|大豆|豆|调和|炒菜|玉米|芝麻|香|猪|黄|葵花籽|色拉|煎炸)?油(脂|[（(].*)?$/.test(i.name.trim()));
+  const sugar=active.some(i=>/^(补记)?(白砂|白|红|冰|蔗|绵白)?糖$/.test(i.name.trim()));
+  const dense=active.filter(i=>i.uncertain && i.kcalPer100g>=300 && i.grams>0)
+    .sort((a,b)=>b.kcalPer100g-a.kcalPer100g)[0];
+  const hint=/炸|裹粉|酥脆|锅包肉|咕咾|糖醋/.test(names)?'核对裹粉和酱汁，炸物估值通常已含油。':
+    /沙拉|凉拌|麻酱|拌面|拌饭|混合生菜|蔬菜沙律/.test(names)?'拌酱可能藏在菜底，按实际吃掉的量核对。':
+    /炒|干锅|红烧|鱼香|宫保|回锅|烧茄子/.test(names)?'核对炒菜油和糖，合菜只算自己吃的部分。':
+    dense?'先核对'+dense.name+'，每差 10g 约差 '+Math.round(dense.kcalPer100g/10)+' kcal。':
+    /排骨|鸡腿|带骨|鸡翅/.test(names)?'按去骨后吃下的净重记录，留意鸡皮和酱汁。':'';
+  return {oil,sugar,hint};
 }

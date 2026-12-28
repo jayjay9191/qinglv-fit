@@ -1,4 +1,4 @@
-import { mealTotals } from '../utils/mealEstimate';
+import { fitNetWeight, ingredientReview, mealTotals } from '../utils/mealEstimate';
 import { TrialMode } from '../trialMode';
 import { useContext, useMemo, useRef, useState } from 'react';
 import {
@@ -66,6 +66,7 @@ export function PhotoMealPanel({
   const [textDraft, setTextDraft] = useState('');
 
   const initRecognizedItems = (list: RecognizedFoodItem[]) => {
+    setNet('');
     setItems(list);
     const map: Record<string, number> = {};
     for (const it of list) map[it.id] = it.grams;
@@ -83,15 +84,19 @@ export function PhotoMealPanel({
 
   const totals=useMemo(()=>mealTotals(items),[items]);
   const duplicate=items.some(it=>it.duplicate && !it.included);
-  const hasOil=items.some(it=>it.included && /^(补记)?(食用|烹调|植物|橄榄|菜籽|花生|大豆|豆|调和|炒菜|玉米|芝麻|香|猪|黄|葵花籽)?油$/.test(it.name));
+  const extras=ingredientReview(items);
+  const [net,setNet]=useState('');
+  const fitted=net?fitNetWeight(items,Number(net)):undefined;
+  const applyingNet=!!net && items.some(it=>it.included && it.uncertain);
   const variable=items.filter(it=>it.included && it.uncertain);
   const portionKcal=variable.length?variable.reduce((n,it)=>n+it.grams*it.kcalPer100g/100,0):totals.kcal;
   const spread=Math.round(portionKcal*0.2);
-  function addOil(grams:number){
-    if(hasOil)return;
-    const id='oil-'+Date.now();
-    setItems(prev=>[...prev,{id,name:'补记烹调油',included:true,grams,kcalPer100g:900,
-      proteinPer100g:0,carbPer100g:0,fatPer100g:100}]);
+  function addExtra(kind:'oil'|'sugar',grams:number){
+    if(extras[kind])return;
+    const oil=kind==='oil';
+    const id=kind+'-'+Date.now();
+    setItems(prev=>[...prev,{id,name:oil?'补记烹调油':'补记白糖',included:true,grams,kcalPer100g:oil?900:400,
+      proteinPer100g:0,carbPer100g:oil?0:100,fatPer100g:oil?100:0}]);
     setBaseGramsMap(prev=>({...prev,[id]:grams}));
     playTick(soundEnabled);
   }
@@ -154,14 +159,17 @@ export function PhotoMealPanel({
     }
   };
 
+  const needsCheck=(item:RecognizedFoodItem)=>item.uncertain || (result?.source==='vision-api' &&
+    !!result.items.some(original=>original.id===item.id));
   const changeGrams = (id: string, grams: number) => {
     playTick(soundEnabled);
     triggerHaptic(5);
     setItems(prev => prev.map(it => it.id === id
-      ? { ...it, included: true, uncertain:result?.source==='vision-api'||it.uncertain, grams: Math.max(1, Math.min(9999, grams)) } : it));
+      ? { ...it, included: true, uncertain:needsCheck(it), grams: Math.max(1, Math.min(9999, grams)) } : it));
   };
 
   const toggleItem = (id: string) => {
+    setNet('');
     playTick(soundEnabled);
     setItems((prev) =>
       prev.map((it) => (it.id === id ? { ...it, included: !it.included } : it))
@@ -178,7 +186,7 @@ export function PhotoMealPanel({
 
   const handleCommit = () => {
     const active = items.filter((i) => i.included);
-    if (!active.length || active.some(it => !it.grams) || totals.kcal <= 0) return;
+    if (applyingNet || !active.length || active.some(it => !it.grams) || totals.kcal <= 0) return;
     const shortNames = active.map((a) => `${a.name}${a.grams}g`).join('+');
     onConfirmMeal({
       name: shortNames,
@@ -362,7 +370,7 @@ export function PhotoMealPanel({
                   <div className="break-all text-xs font-bold text-[#111318]">{result.title}</div>
                   <div className="mt-0.5 break-all text-[11px] leading-snug text-[#92400E]">
                     {duplicate?'疑似重复项已取消勾选，确实吃了两份可重选。':result.source==='vision-api'
-                      ? settings.mealSource==='family'?'合菜按自己吃的份量记，主食单独调整。':settings.mealSource==='delivery'?'核对剩饭和酱汁，菜里已有的油不用再加。':'核对熟饭和去骨净重，未吃的取消勾选。'
+                      ? extras.hint || (settings.mealSource==='family'?'合菜按自己吃的份量记，主食单独调整。':settings.mealSource==='delivery'?'核对剩饭和酱汁，菜里已有的油不用再加。':'核对实际吃的份量，未吃的取消勾选。')
                       :result.coachComment || '核对食物与份量后再记入。'}
                   </div>
                 </div>
@@ -377,6 +385,30 @@ export function PhotoMealPanel({
               </button>
             </div>
           </div>}
+
+          {totals.kcal>0 && <details onToggle={e=>{if(!e.currentTarget.open)setNet('')}} className="rounded-xl bg-slate-50 px-3 text-xs text-slate-700">
+            <summary className="cursor-pointer py-2.5 font-semibold">核对净重和配料 · {totals.totalGrams} g</summary>
+            <div className="fit-arrive space-y-2 pb-3 leading-5">
+              {variable.length>0 && <>
+                <p>先确认已知份量，再填实吃总重。去掉餐盒、骨头和剩菜，余量按比例分配给待核对项。</p>
+                <div className="flex gap-2">
+                  <input aria-label="实吃净重（克）" inputMode="numeric" placeholder="实吃净重 g" className="min-w-0 flex-1 rounded-xl bg-white px-3 text-base"
+                    value={net} onChange={e=>{if(/^\d{0,4}$/.test(e.target.value))setNet(e.target.value)}}/>
+                  <button type="button" className="apple-btn-tinted shrink-0 rounded-xl px-3 disabled:opacity-50"
+                    disabled={!fitted} onClick={()=>{if(fitted){setItems(fitted);setNet('');playTick(soundEnabled)}}}>按净重调整</button>
+                </div>
+                {net && !fitted && <p role="alert">净重需包含已确认的食物，且每项至少 1 克。</p>}
+                <p className="text-[11px]">待核对项份量若差 20%，整餐约 {totals.kcal-spread}–{totals.kcal+spread} kcal。仅供试算。</p>
+              </>}
+              <p>{extras.oil?'已单列油脂。':''}{extras.sugar?'已单列糖。':''}仅补漏算的油糖。熟菜可能已含油，别重复加。</p>
+              <div className="flex flex-wrap gap-2">
+                {!extras.oil && [5,10].map(g=><button type="button" key={g} onClick={()=>addExtra('oil',g)}
+                  className="tactile min-h-10 flex-1 rounded-xl bg-white px-1 font-semibold">补油 {g}g<span className="block text-[10px]">+{g*9} kcal</span></button>)}
+                {!extras.sugar && <button type="button" onClick={()=>addExtra('sugar',5)}
+                  className="tactile min-h-10 flex-1 rounded-xl bg-white px-1 font-semibold" aria-label="补糖 5g">补糖 5g<span className="block text-[10px]">+20 kcal</span></button>}
+              </div>
+            </div>
+          </details>}
 
           <div className="space-y-2">
             {items.map((it) => {
@@ -436,7 +468,7 @@ export function PhotoMealPanel({
                           onChange={event => {
                             const value = event.target.value;
                             if (/^\d{0,4}$/.test(value)) setItems(prev => prev.map(row =>
-                              row.id === it.id ? { ...row, uncertain:result?.source==='vision-api'||row.uncertain, grams: Number(value) } : row));
+                              row.id === it.id ? { ...row, uncertain:needsCheck(row), grams: Number(value) } : row));
                           }}
                           onBlur={() => { if (!it.grams) changeGrams(it.id, baseG); }}
                         />g
@@ -456,7 +488,7 @@ export function PhotoMealPanel({
                   {it.included && (it.uncertain || (previous && previous !== baseG)) && (
                     <div className="mt-1 flex flex-wrap items-center gap-2 pl-6 text-[11px]">
                       {it.uncertain && <button type="button" disabled={!it.grams} className="tactile min-h-10 rounded-xl bg-amber-50 px-2 font-semibold text-amber-900"
-                        onClick={()=>setItems(list=>list.map(row=>row.id===it.id?{...row,uncertain:false}:row))}>确认 {it.grams} g</button>}
+                        onClick={()=>{if(variable.length===1)setNet('');setItems(list=>list.map(row=>row.id===it.id?{...row,uncertain:false}:row))}}>确认 {it.grams} g</button>}
                       {previous && previous !== baseG && (
                         <button type="button" onClick={() => changeGrams(it.id, previous)}
                           className="tactile py-1.5 font-semibold text-[#047857]">
@@ -496,17 +528,6 @@ export function PhotoMealPanel({
             })}
           </div>
 
-          {totals.kcal>0 && <details className="rounded-xl bg-amber-50 px-3 text-xs leading-5 text-amber-950">
-            <summary className="cursor-pointer py-2.5">{variable.length?'待核对食物':'整餐'}份量 ±20% · 约 {totals.kcal-spread}–{totals.kcal+spread} kcal</summary>
-            <div className="fit-arrive space-y-2 pb-3">
-              <p>{variable.length?'只试算'+variable.map(it=>it.name).join('、')+'。':''}这是份量变化试算，实际误差可能更大。保存时按上方克数记账。</p>
-              {hasOil?<p>已单列油脂，直接调整上方克数。</p>:<>
-                <p>熟菜估值可能已含油，确认漏算再补。<a className="underline" href="https://www.fda.gov/media/109430/download#page=62" target="_blank" rel="noreferrer">每克油约 9 kcal ↗</a></p>
-                <div className="flex gap-2">{[5,10].map(g=><button type="button" key={g} onClick={()=>addOil(g)}
-                  className="tactile min-h-10 flex-1 rounded-xl bg-white font-semibold">补油 {g}g · +{g*9} kcal</button>)}</div>
-              </>}
-            </div>
-          </details>}
           <div className="sticky bottom-0 flex items-center justify-between rounded-2xl bg-[#F5F6F9] px-3 py-3 shadow-[0_-4px_12px_#fff]">
             <div>
               <div className="mono flex items-baseline gap-1 text-lg font-bold text-[#111318]">
@@ -529,7 +550,7 @@ export function PhotoMealPanel({
             </div>
             <button
               type="button"
-              disabled={totals.kcal <= 0 || items.some(it => it.included && !it.grams)}
+              disabled={applyingNet || totals.kcal <= 0 || items.some(it => it.included && !it.grams)}
               onClick={handleCommit}
               className="tactile flex items-center gap-1 rounded-full shrink-0 apple-btn-primary px-3 py-3 text-xs font-semibold"
             >
