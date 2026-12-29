@@ -53,7 +53,7 @@ function reason(e:unknown){
 }
 
 export default function AiBench({getKey,onBusy,disabled}:{getKey:()=>string|null;onBusy:(v:boolean)=>void;disabled:boolean}){
-  const [model,setModel]=useState(BAILIAN_VISION.model);
+  const [model,setModel]=useState('qwen3-vl-plus');
   const [samples,setSamples]=useState<Sample[]>([]);
   const [lines,setLines]=useState<string[]>([]);
   const [progress,setProgress]=useState('');
@@ -101,7 +101,7 @@ export default function AiBench({getKey,onBusy,disabled}:{getKey:()=>string|null
         log('私教 · '+reply.text+(reply.patch?'（含计划修改，未应用）':''));
         return;
       }
-      log(model);
+      log(model+' · 无菜名示例');
       let n=0,g=0,k=0;
       for(const [i,s] of samples.entries()){
         if(ctrl.signal.aborted)break;
@@ -109,7 +109,7 @@ export default function AiBench({getKey,onBusy,disabled}:{getKey:()=>string|null
         const blob=await (await fetch(s.image)).blob();
         const image=await compressImageToDataUrl(new File([blob],s.id,{type:blob.type}));
         let result;
-        try{result=await analyzeMealPhoto(image,{...settings,mealSource:s.scene},AbortSignal.any([ctrl.signal,AbortSignal.timeout(45000)]))}
+        try{result=await analyzeMealPhoto(image,{...settings,mealSource:s.scene},AbortSignal.any([ctrl.signal,AbortSignal.timeout(45000)]),true)}
         catch(e){
           if(ctrl.signal.aborted)throw e;
           const message=reason(e);

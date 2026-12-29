@@ -130,9 +130,14 @@ function mealRules(settings:PhotoSettings){
 export async function analyzeMealPhoto(
   imageDataUrl: string,
   settings: PhotoSettings,
-  signal?:AbortSignal
+  signal?:AbortSignal,
+  visualOnly=false
 ): Promise<VisionMealResult> {
-  const prompt = `${mealRules(settings)}
+  const prompt = visualOnly?`仅根据图像做食物清点，先观察形状、纹理、颜色和摆放，逐块辨认可见食物，禁止按常见套餐补齐画面外的食物。空白盘底、分隔格、反光和餐具不是食物。不要默认存在主食。看不清种类时使用大类并提示核对。没有食物就返回空 items。
+场景为${settings.mealSource==='delivery'?'外卖':settings.mealSource==='family'?'家常菜':'食堂'}，不能据此推断菜品。只估算前景一人份，不重复算背景碗或夹起的食物。能数清的先数再按单个大小估重，散装食物结合可见面积、堆叠高度和空隙估量，薄片、松散叶片不要按整盘实心体积估算。不能确定比例就提示核重。
+仅计可食部。使用成品的每百克营养，含烹调用油和裹粉，不重复加油。看不见的配料不另计，可能的酱料和用油只在评语提醒。相同食物合并。若有清晰包装营养表，保留原单位和对应重量，附 label 对象含 perGrams、energy、unit（kcal 或 kJ）、protein、carb、fat。
+只输出 JSON 对象，title 简短，coachComment 20字内写最需核对处，items 为数组。每项包括 name（不含份量）、uncertain（照片估重为true）、grams（本份克数）、kcalPer100g、proteinPer100g、carbPer100g、fatPer100g（后五项为数值）。`:
+   `${mealRules(settings)}
 你是食物记录助手。区分生熟、烹饪方式、去皮与否，食物名称不要含份量。熟白米饭统一叫“熟米饭”。
 只记录可食部分，避免把配料和整道菜重复计算。明确给出的克数优先。看不清食材、油量或份量时标记 uncertain 为 true，不要虚构精度。没有可辨认的食物时返回空 items。
 请识别这张餐盘/食物照片中的每一种主要食物，结合常见食堂餐盘/餐具比例估算可食部克数（grams），并给出每100g的估算热量与宏量营养素。

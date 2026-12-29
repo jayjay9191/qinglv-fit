@@ -3,9 +3,10 @@ import { CheckCircle2, ImagePlus, ScanLine, X } from 'lucide-react';
 import { lazy, Suspense } from 'react';
 const Bench=lazy(()=>import('./AiBench'));
 import { BottomSheet } from './BottomSheet';
-import { analyzeMealPhoto, compressImageToDataUrl, BAILIAN_VISION as provider, type VisionMealResult } from '../utils/visionMeal';
+import { analyzeMealPhoto, compressImageToDataUrl, BAILIAN_VISION, type VisionMealResult } from '../utils/visionMeal';
 import { ingredientReview, mealTotals } from '../utils/mealEstimate';
 
+const provider={...BAILIAN_VISION,model:'qwen3-vl-plus'};
 const storageKey='qinglv_fit_ai_test_tab_v1';
 const scenes=[['canteen','食堂'],['delivery','外卖'],['family','家常菜']] as const;
 const primary='apple-btn-primary tactile flex min-h-12 w-full items-center justify-center rounded-2xl px-3 text-sm font-bold disabled:opacity-45';
@@ -85,7 +86,7 @@ function TestPanel({close}:{close:()=>void}){
     setStatus('sending');setError('');setResult(undefined);
     try{
       const meal=await analyzeMealPhoto(image,{visionApiKey:key,visionBaseUrl:provider.baseUrl,
-        visionModel:provider.model,mealSource:scene},controller.signal);
+        visionModel:provider.model,mealSource:scene},controller.signal,true);
       setResult(meal);
     }catch(err){
       const message=err instanceof Error?err.message:'';
