@@ -45,7 +45,15 @@ function fixture(key:string){
     cheatStatus:{stamps:0,cycle:7,unlocked:false,activeToday:false,daysLeft:7}};
 }
 
+function reason(e:unknown){
+  if(!(e instanceof Error))return '未知错误';
+  if(e instanceof TypeError)return '图片读取或网络连接失败';
+  if(e.name==='TimeoutError')return '超时';
+  return e.message.match(/^(?:识图接口返回 |解析接口返回 |API )\d{3}$|^(识别结果不完整|没认出食物|份量或营养数据不完整|缺少菜名或克数|看不清菜名|空回复)/)?.[0]||'返回格式异常';
+}
+
 export default function AiBench({getKey,onBusy,disabled}:{getKey:()=>string|null;onBusy:(v:boolean)=>void;disabled:boolean}){
+  const [model,setModel]=useState(BAILIAN_VISION.model);
   const [samples,setSamples]=useState<Sample[]>([]);
   const [lines,setLines]=useState<string[]>([]);
   const [progress,setProgress]=useState('');
@@ -65,7 +73,7 @@ export default function AiBench({getKey,onBusy,disabled}:{getKey:()=>string|null
     }catch{setLines(['未读取到本机样本，请选择有效的 JSON 样本包。'])}
     finally{setProgress('')}
   }
-  async function run(photos:boolean){
+  async function run(mode:'photos'|'text'|'menu'|'coach'){
     if(busy||pending.current)return;
     const ctrl=new AbortController();
     pending.current=ctrl;onBusy(true);setLines([]);
@@ -75,26 +83,40 @@ export default function AiBench({getKey,onBusy,disabled}:{getKey:()=>string|null
       if(!key){log('请重新填写 Key');return}
       const input=fixture(key);
       const {settings}=input;
-      if(!photos){
+      settings.visionModel=model;
+      if(mode==='text'){
         setProgress('文字记餐');
         const meal=await analyzeMealText(sentence,settings);
         log('文字 · '+meal.items.map(i=>i.name+i.grams+'g').join('、')+' · '+mealTotals(meal.items).kcal+' kcal');
-        if(ctrl.signal.aborted)return;
+        return;
+      }
+      if(mode==='menu'){
         setProgress('模拟菜单');
         log('菜单 · '+await readMenu(menu(),settings));
-        if(ctrl.signal.aborted)return;
+        return;
+      }
+      if(mode==='coach'){
         setProgress('私教');
         const reply=await askCoachLLM(question,[],input);
         log('私教 · '+reply.text+(reply.patch?'（含计划修改，未应用）':''));
         return;
       }
+      log(model);
       let n=0,g=0,k=0;
       for(const [i,s] of samples.entries()){
         if(ctrl.signal.aborted)break;
         setProgress('识别 '+(i+1)+' / '+samples.length);
         const blob=await (await fetch(s.image)).blob();
         const image=await compressImageToDataUrl(new File([blob],s.id,{type:blob.type}));
-        const result=await analyzeMealPhoto(image,{...settings,mealSource:s.scene},AbortSignal.any([ctrl.signal,AbortSignal.timeout(45000)]));
+        let result;
+        try{result=await analyzeMealPhoto(image,{...settings,mealSource:s.scene},AbortSignal.any([ctrl.signal,AbortSignal.timeout(45000)]))}
+        catch(e){
+          if(ctrl.signal.aborted)throw e;
+          const message=reason(e);
+          log(s.id+' · '+message);
+          if(/接口返回|连接失败|超时/.test(message))break;
+          continue;
+        }
         const a=mealTotals(result.items);
         let diff='无称重';
         if(s.ref){
@@ -106,22 +128,29 @@ export default function AiBench({getKey,onBusy,disabled}:{getKey:()=>string|null
       }
       if(n)log(n+' 张标注样本平均绝对误差 '+(g/n).toFixed(1)+' g / '+(k/n).toFixed(1)+' kcal');
     }catch(e){
-      log(ctrl.signal.aborted?'已停止':'测试中断 · '+(e instanceof Error?e.message.match(/40[13]|429|5\d\d/)?.[0]||'检查网络、权限或模型返回':'请求失败'));
+      log(ctrl.signal.aborted?'已停止':'测试中断 · '+reason(e));
     }finally{pending.current=null;onBusy(false);setProgress('')}
   }
   return <details className="rounded-2xl bg-white p-3 text-xs leading-5">
     <summary className="cursor-pointer py-2 font-bold">批量与其他 AI 测试</summary>
     <div className="space-y-2">
       <p>仅在本机读取样本包。开始测试才发给百炼，可能产生费用。新测试会替换结果。</p>
+      <label className="block">批量与菜单模型 <select disabled={busy} className="min-h-10 rounded-lg bg-slate-100 px-2" value={model} onChange={e=>{setModel(e.target.value);setLines([])}}>
+        <option>qwen-vl-plus</option><option>qwen3-vl-plus</option>
+      </select></label>
       <button disabled={busy} className={button} onClick={()=>load()}>读取本机测试包</button>
       <input type="file" accept=".json" aria-label="选择样本包" disabled={busy} className="max-w-full" onChange={e=>{
         const f=e.target.files?.[0];if(f)void load(f);e.target.value='';
       }}/>
       {!!samples.length&&<><div className="grid grid-cols-4 gap-1">{samples.map((s,i)=><div key={i}>
         <img src={s.image} alt={s.id} className="aspect-square w-full rounded-lg object-cover"/>{scenes[s.scene]}</div>)}</div>
-        <button className={button} disabled={busy} onClick={()=>run(true)}>开始批量识餐（{samples.length} 张）</button></>}
+        <button className={button} disabled={busy} onClick={()=>run('photos')}>开始批量识餐（{samples.length} 张）</button></>}
       <p>使用虚拟档案、午餐描述、模拟菜单和漏记后复训问题。私教与文字使用 qwen-plus。</p>
-      <button className={button} disabled={busy} onClick={()=>run(false)}>测试文字、菜单和私教（3 次）</button>
+      <div className="flex gap-2">
+        <button className={button} disabled={busy} onClick={()=>run('text')}>测文字</button>
+        <button className={button} disabled={busy} onClick={()=>run('menu')}>测菜单</button>
+        <button className={button} disabled={busy} onClick={()=>run('coach')}>测私教</button>
+      </div>
       {progress&&<p role="status">{progress} {progress!=='读取中'&&<button className="p-2" onClick={()=>pending.current?.abort()}>停止后续请求</button>}</p>}
       {lines.map((s,i)=><p className="break-words border-t border-slate-100 pt-2" key={i}>{s}</p>)}
     </div>
