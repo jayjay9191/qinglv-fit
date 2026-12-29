@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, ImagePlus, ScanLine, X } from 'lucide-react';
+import { lazy, Suspense } from 'react';
+const Bench=lazy(()=>import('./AiBench'));
 import { BottomSheet } from './BottomSheet';
 import { analyzeMealPhoto, compressImageToDataUrl, BAILIAN_VISION as provider, type VisionMealResult } from '../utils/visionMeal';
 import { ingredientReview, mealTotals } from '../utils/mealEstimate';
@@ -45,7 +47,8 @@ function TestPanel({close}:{close:()=>void}){
   const password=useRef<HTMLInputElement>(null);
   const picker=useRef<HTMLInputElement>(null);
   const pending=useRef<AbortController|null>(null);
-  const busy=status!=='idle';
+  const [running,setRunning]=useState(false);
+  const busy=status!=='idle'||running;
   useEffect(()=>()=>pending.current?.abort(),[]);
 
   function save(){
@@ -148,6 +151,8 @@ function TestPanel({close}:{close:()=>void}){
       </div>)}
       <p className="text-xs leading-5 text-slate-600">{ingredientReview(result.items).hint || '份量和热量是估算值，请对照实际称重。'}</p>
     </div>}
-    <p className="px-1 text-xs leading-5 text-slate-600">保存 Key 不验证也不扣费。点「开始识别」才会将压缩照片和所选场景发送给百炼，可能产生费用。</p>
+    <p className="px-1 text-xs leading-5 text-slate-600">保存不扣费。开始识别时会将压缩照片和场景发送给百炼，可能产生费用。</p>
+    {!editing && new URLSearchParams(location.search).get('ai')==='1' &&
+      <Suspense fallback={null}><Bench disabled={status!=='idle'} onBusy={setRunning} getKey={()=>sessionStorage.getItem(storageKey)}/></Suspense>}
   </section>;
 }
